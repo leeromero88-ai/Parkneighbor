@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertListingSchema, insertBookingSchema, listings, bookings } from './schema';
+import { insertListingSchema, listings, bookings } from './schema';
 
 // ============================================
 // SHARED ERROR SCHEMAS
@@ -63,17 +63,8 @@ export const api = {
         401: errorSchemas.unauthorized,
       },
     },
-    create: {
-      method: 'POST' as const,
-      path: '/api/bookings',
-      input: insertBookingSchema,
-      responses: {
-        201: z.custom<typeof bookings.$inferSelect>(),
-        400: errorSchemas.validation,
-        401: errorSchemas.unauthorized,
-        404: errorSchemas.notFound,
-      },
-    },
+    // Bookings are created only via POST /api/checkout (Stripe) and confirmed
+    // by /api/checkout/verify or the Stripe webhook. There is no direct create.
   },
 };
 
@@ -96,4 +87,3 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 // TYPE HELPERS
 // ============================================
 export type ListingInput = z.infer<typeof api.listings.create.input>;
-export type BookingInput = z.infer<typeof api.bookings.create.input>;

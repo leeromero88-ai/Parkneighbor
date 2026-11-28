@@ -1,11 +1,17 @@
 import type { Express } from "express";
 import type { Server } from "http";
 import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
-import { storage } from "./storage";
+import {
+  storage,
+  BookingConflictError,
+  TRANSACTION_FEE_CENTS,
+  CHECKOUT_SESSION_TTL_SECONDS,
+} from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
-import { insertListingSchema, insertBookingSchema } from "@shared/schema";
+import { insertListingSchema, checkoutRequestSchema } from "@shared/schema";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
+import { confirmPaidCheckoutSession } from "./bookingConfirmation";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -180,30 +186,6 @@ export async function registerRoutes(
     res.json(booking);
   });
 
-  app.post(api.bookings.create.path, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    try {
-      const userId = (req.user as any).claims.sub;
-      const input = insertBookingSchema.parse(req.body);
-      const booking = await storage.createBooking({ ...input, userId });
-      res.status(201).json(booking);
-    } catch (err) {
-      if (err instanceof z.ZodError) {
-        return res.status(400).json({
-          message: err.errors[0].message,
-          field: err.errors[0].path.join('.')
-        });
-      }
-      if (err instanceof Error && err.message === "Listing not found") {
-        return res.status(404).json({ message: "Listing not found" });
-      }
-      throw err;
-    }
-  });
-
   // === Stripe Connect Routes ===
 
   app.get('/api/stripe/connect/status', async (req, res) => {
@@ -336,16 +318,29 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    try {
-      const { listingId, startTime, endTime } = req.body;
-      
-      if (!listingId) {
-        return res.status(400).json({ message: "Listing ID is required" });
-      }
+    const parsed = checkoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issue = parsed.error.errors[0];
+      return res.status(400).json({ message: issue.message, field: issue.path.join('.') });
+    }
+    const { listingId, startTime, endTime } = parsed.data;
 
+    if (endTime <= startTime) {
+      return res.status(400).json({ message: "End time must be after start time" });
+    }
+    // A window that's already underway can still be booked, but not one that has ended.
+    if (endTime <= new Date()) {
+      return res.status(400).json({ message: "This time window has already ended" });
+    }
+
+    try {
       const listing = await storage.getListing(listingId);
       if (!listing) {
         return res.status(404).json({ message: "Listing not found" });
+      }
+
+      if (startTime < listing.availableFrom || endTime > listing.availableTo) {
+        return res.status(400).json({ message: "Requested time is outside this listing's availability" });
       }
 
       const host = await storage.getUser(listing.userId);
@@ -365,41 +360,81 @@ export async function registerRoutes(
       }
 
       const userId = (req.user as any).claims.sub;
-      const TRANSACTION_FEE = 400;
+
+      // If the driver backed out of an earlier checkout for this same slot,
+      // release that hold so it doesn't block them. Expire its Stripe session
+      // first so the old session can't be paid afterwards.
+      const ownHolds = await storage.getActivePendingHoldsForUser(listingId, userId, startTime, endTime);
+      for (const hold of ownHolds) {
+        if (hold.stripeSessionId) {
+          const oldSession = await stripe.checkout.sessions.retrieve(hold.stripeSessionId);
+          if (oldSession.status === 'complete') continue; // paid; it's being confirmed
+          if (oldSession.status === 'open') await stripe.checkout.sessions.expire(oldSession.id);
+        }
+        await storage.cancelPendingBooking(hold.id);
+      }
+
+      // Hold the slot before sending the driver to Stripe, so two drivers
+      // can't both pay for the same window.
+      let booking;
+      try {
+        booking = await storage.createPendingBooking({ listingId, userId, startTime, endTime });
+      } catch (err) {
+        if (err instanceof BookingConflictError) {
+          return res.status(409).json({ message: err.message });
+        }
+        throw err;
+      }
 
       const baseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
-      
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card'],
-        line_items: [
-          {
-            price_data: {
-              currency: 'usd',
-              product_data: {
-                name: listing.title,
-                description: `Parking at ${listing.address}`,
+
+      let session;
+      try {
+        session = await stripe.checkout.sessions.create({
+          payment_method_types: ['card'],
+          line_items: [
+            {
+              price_data: {
+                currency: 'usd',
+                product_data: {
+                  name: listing.title,
+                  description: `Parking at ${listing.address}`,
+                },
+                unit_amount: listing.price + TRANSACTION_FEE_CENTS,
               },
-              unit_amount: listing.price + TRANSACTION_FEE,
+              quantity: 1,
             },
-            quantity: 1,
+          ],
+          mode: 'payment',
+          expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_TTL_SECONDS,
+          payment_intent_data: {
+            application_fee_amount: TRANSACTION_FEE_CENTS,
+            transfer_data: {
+              destination: host.stripeAccountId,
+            },
           },
-        ],
-        mode: 'payment',
-        payment_intent_data: {
-          application_fee_amount: TRANSACTION_FEE,
-          transfer_data: {
-            destination: host.stripeAccountId,
+          success_url: `${baseUrl}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${baseUrl}/browse`,
+          metadata: {
+            bookingId: booking.id.toString(),
+            listingId: listingId.toString(),
+            userId,
+            startTime: startTime.toISOString(),
+            endTime: endTime.toISOString(),
           },
-        },
-        success_url: `${baseUrl}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${baseUrl}/browse`,
-        metadata: {
-          listingId: listingId.toString(),
-          userId,
-          startTime: startTime || new Date().toISOString(),
-          endTime: endTime || new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
-        },
-      });
+        });
+      } catch (err) {
+        await storage.cancelPendingBooking(booking.id);
+        throw err;
+      }
+
+      const attached = await storage.attachStripeSession(booking.id, session.id);
+      if (!attached) {
+        // The hold was released while the session was being created (another
+        // request from this driver for the same slot). Don't leave a payable session.
+        await stripe.checkout.sessions.expire(session.id).catch(() => {});
+        return res.status(409).json({ message: "Another checkout for this spot is in progress. Please try again." });
+      }
 
       res.json({ url: session.url });
     } catch (error: any) {
@@ -423,35 +458,24 @@ export async function registerRoutes(
       const stripe = await getUncachableStripeClient();
       const session = await stripe.checkout.sessions.retrieve(session_id);
 
-      if (session.payment_status === 'paid') {
-        const metadata = session.metadata;
-        const userId = (req.user as any).claims.sub;
-        
-        if (!metadata || !metadata.listingId || !metadata.startTime || !metadata.endTime) {
-          return res.status(400).json({ message: "Invalid session metadata" });
-        }
-
-        if (metadata.userId !== userId) {
-          return res.status(403).json({ message: "Session does not belong to this user" });
-        }
-        
-        const existingBooking = await storage.getBookingBySessionId(session_id);
-        if (existingBooking) {
-          return res.json({ success: true, booking: existingBooking });
-        }
-
-        const booking = await storage.createBooking({
-          listingId: parseInt(metadata.listingId),
-          userId,
-          startTime: new Date(metadata.startTime),
-          endTime: new Date(metadata.endTime),
-          stripeSessionId: session_id,
-        });
-
-        return res.json({ success: true, booking });
+      if (session.payment_status !== 'paid') {
+        return res.json({ success: false, message: 'Payment not completed' });
       }
 
-      res.json({ success: false, message: 'Payment not completed' });
+      const metadata = session.metadata;
+      const userId = (req.user as any).claims.sub;
+
+      if (!metadata || !metadata.listingId || !metadata.startTime || !metadata.endTime) {
+        return res.status(400).json({ message: "Invalid session metadata" });
+      }
+
+      if (metadata.userId !== userId) {
+        return res.status(403).json({ message: "Session does not belong to this user" });
+      }
+
+      // Idempotent: safe even if the webhook already confirmed this session.
+      const result = await confirmPaidCheckoutSession(stripe, session);
+      res.json(result);
     } catch (error: any) {
       console.error('Verify checkout error:', error);
       res.status(500).json({ message: 'Failed to verify payment' });
