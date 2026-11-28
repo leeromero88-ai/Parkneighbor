@@ -16,15 +16,35 @@ client/                  # React frontend (Vite)
 │   ├── hooks/          # Custom React hooks
 │   └── lib/            # Utility functions
 server/                  # Express backend
-├── replit_integrations/ # Auth integration
+├── app.ts              # createApp(): the configured Express app
+├── index.ts            # Long-running server (local dev, AWS)
+├── vercel.ts           # Vercel Function entry (bundled to dist/vercel.cjs)
+├── config.ts           # All environment settings, validated at startup
+├── auth/               # Google sign-in (OpenID Connect) + sessions
 ├── routes.ts           # API endpoints
 ├── storage.ts          # Database operations
+├── uploads.ts          # Listing photos (S3 presigned uploads)
+├── bookingConfirmation.ts # Confirms paid Stripe sessions, refunds conflicts
+├── webhookHandlers.ts  # Stripe webhook
 └── db.ts               # Database connection
+api/index.js             # Vercel Function wrapper (loads dist/vercel.cjs)
 shared/                  # Shared types and schemas
 ├── schema.ts           # Drizzle ORM schemas
 ├── routes.ts           # API contract definitions
 └── models/             # Auth models
 ```
+
+## Running
+1. Copy `.env.example` to `.env` and fill it in. The server refuses to start
+   and lists anything missing.
+2. `npm run db:push` to create or update the database tables.
+3. `npm run dev`, then open http://localhost:5000.
+4. For Stripe webhooks locally:
+   `stripe listen --forward-to localhost:5000/api/stripe/webhook`.
+   Put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`.
+
+Production: `npm run build && npm start` (AWS/containers) or deploy to
+Vercel, which uses `vercel.json`.
 
 ## Recent Changes
 - 2026-01-19: Initial build with Replit Auth
@@ -41,14 +61,23 @@ shared/                  # Shared types and schemas
 - Transaction fee: $4.00 per booking (charged to drivers)
 
 ## Technical Notes
-- Uses Replit Auth for user authentication
+- Google sign-in through OpenID Connect (any OIDC provider works by changing
+  `OIDC_ISSUER_URL` / client ID / secret, e.g. Amazon Cognito later). Users get
+  an app-owned ID, and `users.auth_subject` stores the provider's ID. A new
+  provider's login is linked to an existing user by verified email.
 - PostgreSQL database for data storage
 - Price stored in cents (integer)
 - All dates stored as timestamps
+- The domain is configured only in `APP_URL`
+- Listing photos are uploaded by the browser straight to S3 (presigned POST, 5 MB max)
 - Stripe integration for payments:
-  - Uses stripe-replit-sync for webhook handling
+  - Webhook at /api/stripe/webhook, verified with `STRIPE_WEBHOOK_SECRET`.
+    Subscribe it to `checkout.session.completed`,
+    `checkout.session.async_payment_succeeded` and `checkout.session.expired`.
   - $4.00 (400 cents) transaction fee added to each booking
-  - Bookings created after successful payment verification
+  - A slot is held as a "pending" booking during checkout and confirmed only
+    after payment (verify page or webhook). Overlapping bookings are refused,
+    and a paid booking that loses a race is refunded automatically.
   - Stripe Connect (Express accounts) for host payouts:
     - Hosts onboard at /host/onboarding, linking bank accounts through Stripe
     - Users table has stripeAccountId and stripeAccountStatus fields

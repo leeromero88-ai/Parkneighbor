@@ -17,7 +17,6 @@ const allowlist = [
   "express-session",
   "jsonwebtoken",
   "memorystore",
-  "multer",
   "nanoid",
   "nodemailer",
   "openai",
@@ -46,18 +45,30 @@ async function buildAll() {
   ];
   const externals = allDeps.filter((dep) => !allowlist.includes(dep));
 
-  await esbuild({
-    entryPoints: ["server/index.ts"],
+  const serverBuildOptions = {
     platform: "node",
     bundle: true,
     format: "cjs",
-    outfile: "dist/index.cjs",
     define: {
       "process.env.NODE_ENV": '"production"',
     },
     minify: true,
     external: externals,
     logLevel: "info",
+  } as const;
+
+  // Long-running server (`npm start`): local production runs and AWS.
+  await esbuild({
+    ...serverBuildOptions,
+    entryPoints: ["server/index.ts"],
+    outfile: "dist/index.cjs",
+  });
+
+  // Vercel Function, loaded by api/index.js.
+  await esbuild({
+    ...serverBuildOptions,
+    entryPoints: ["server/vercel.ts"],
+    outfile: "dist/vercel.cjs",
   });
 }
 

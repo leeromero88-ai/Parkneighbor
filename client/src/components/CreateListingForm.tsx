@@ -22,6 +22,10 @@ const formSchema = insertListingSchema.extend({
 
 type FormValues = z.infer<typeof formSchema>;
 
+// Also enforced by the server and by S3 itself.
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
 export function CreateListingForm() {
   const [, setLocation] = useLocation();
   const { mutate, isPending } = useCreateListing();
@@ -44,25 +48,44 @@ export function CreateListingForm() {
   });
 
   const handleImageUpload = async (file: File) => {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      toast({ title: "Upload Failed", description: "Only JPEG, PNG, WebP, and GIF images are allowed", variant: "destructive" });
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast({ title: "Upload Failed", description: "Image must be under 5MB", variant: "destructive" });
+      return;
+    }
+
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append("image", file);
-
-      const res = await fetch("/api/upload", {
+      // 1. Ask the server for a one-time upload URL.
+      const presignRes = await fetch("/api/upload", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: file.type }),
         credentials: "include",
       });
 
-      if (!res.ok) {
-        const json = await res.json();
+      if (!presignRes.ok) {
+        const json = await presignRes.json().catch(() => ({}));
         throw new Error(json.message || "Failed to upload image");
       }
 
-      const data = await res.json();
-      form.setValue("imageUrl", data.imageUrl);
-      setPreviewUrl(data.imageUrl);
+      const { url, fields, imageUrl } = await presignRes.json();
+
+      // 2. Upload the file straight to S3. "file" must be the last field.
+      const formData = new FormData();
+      Object.entries(fields as Record<string, string>).forEach(([key, value]) => formData.append(key, value));
+      formData.append("file", file);
+
+      const uploadRes = await fetch(url, { method: "POST", body: formData });
+      if (!uploadRes.ok) {
+        throw new Error("Failed to upload image");
+      }
+
+      form.setValue("imageUrl", imageUrl);
+      setPreviewUrl(imageUrl);
     } catch (error: any) {
       toast({ title: "Upload Failed", description: error.message, variant: "destructive" });
     } finally {

@@ -1,6 +1,5 @@
 import type { Express } from "express";
-import type { Server } from "http";
-import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
+import { setupAuth, registerAuthRoutes, getUserId } from "./auth";
 import {
   storage,
   BookingConflictError,
@@ -10,42 +9,27 @@ import {
 import { api } from "@shared/routes";
 import { z } from "zod";
 import { insertListingSchema, checkoutRequestSchema } from "@shared/schema";
-import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
+import { getStripe, getStripePublishableKey } from "./stripeClient";
 import { confirmPaidCheckoutSession } from "./bookingConfirmation";
-import multer from "multer";
-import path from "path";
-import fs from "fs";
+import { getConfig } from "./config";
+import {
+  ALLOWED_IMAGE_TYPES,
+  createListingImageUpload,
+  deleteListingImage,
+  isOwnedImageUrl,
+} from "./uploads";
+import { pool } from "./db";
 
-const uploadsDir = path.join(process.cwd(), "uploads");
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
-
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: uploadsDir,
-    filename: (req, file, cb) => {
-      const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-      const ext = path.extname(file.originalname);
-      cb(null, `listing-${uniqueSuffix}${ext}`);
-    },
+const imageUploadRequestSchema = z.object({
+  contentType: z.enum(ALLOWED_IMAGE_TYPES as [string, ...string[]], {
+    errorMap: () => ({ message: "Only JPEG, PNG, WebP, and GIF images are allowed" }),
   }),
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    if (allowed.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only JPEG, PNG, WebP, and GIF images are allowed"));
-    }
-  },
 });
 
-export async function registerRoutes(
-  httpServer: Server,
-  app: Express
-): Promise<Server> {
-  // Setup Replit Auth first
+export async function registerRoutes(app: Express): Promise<void> {
+  const { APP_URL, CRON_SECRET } = getConfig();
+
+  // Login must be set up before any route that checks req.isAuthenticated().
   await setupAuth(app);
   registerAuthRoutes(app);
 
@@ -71,9 +55,12 @@ export async function registerRoutes(
     }
     
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const input = insertListingSchema.parse(req.body);
-      const listing = await storage.createListing({ ...input, userId });
+      if (input.imageUrl && !isOwnedImageUrl(input.imageUrl, userId)) {
+        return res.status(400).json({ message: "Invalid image", field: "imageUrl" });
+      }
+      const listing = await storage.createListing({ ...input, imageUrl: input.imageUrl || null, userId });
       res.status(201).json(listing);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -86,34 +73,23 @@ export async function registerRoutes(
     }
   });
 
-  // Serve uploaded images
-  app.use('/uploads', (await import('express')).default.static(uploadsDir));
-
-  // Image upload endpoint
-  app.post('/api/upload', (req, res, next) => {
+  // Returns a short-lived presigned S3 POST. The browser uploads the photo
+  // straight to S3; S3 enforces the content type and the 5 MB limit.
+  app.post('/api/upload', async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    next();
-  }, (req, res, next) => {
-    upload.single('image')(req, res, (err) => {
-      if (err instanceof multer.MulterError) {
-        if (err.code === 'LIMIT_FILE_SIZE') {
-          return res.status(400).json({ message: "Image must be under 5MB" });
-        }
-        return res.status(400).json({ message: "Upload error: " + err.message });
-      }
-      if (err) {
-        return res.status(400).json({ message: err.message });
-      }
-      next();
-    });
-  }, (req, res) => {
-    if (!req.file) {
-      return res.status(400).json({ message: "No image uploaded" });
+    const parsed = imageUploadRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0].message });
     }
-    const imageUrl = `/uploads/${req.file.filename}`;
-    res.json({ imageUrl });
+    try {
+      const upload = await createListingImageUpload(getUserId(req), parsed.data.contentType);
+      res.json(upload);
+    } catch (error) {
+      console.error('Upload presign error:', error);
+      res.status(500).json({ message: "Image uploads are unavailable right now" });
+    }
   });
 
   // Get current user's listings
@@ -121,7 +97,7 @@ export async function registerRoutes(
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const userListings = await storage.getListingsByUser(userId);
     res.json(userListings);
   });
@@ -131,7 +107,7 @@ export async function registerRoutes(
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const id = Number(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({ message: "Invalid listing ID" });
@@ -142,14 +118,14 @@ export async function registerRoutes(
       return res.status(404).json({ message: "Listing not found or you don't own it" });
     }
 
-    if (listing.imageUrl && listing.imageUrl.startsWith('/uploads/')) {
-      const filePath = path.join(uploadsDir, path.basename(listing.imageUrl));
-      try { fs.unlinkSync(filePath); } catch {}
-    }
-
     const deleted = await storage.deleteListing(id, userId);
     if (!deleted) {
       return res.status(404).json({ message: "Failed to delete listing" });
+    }
+    // Only after the row is gone, so a failed delete never leaves a listing
+    // pointing at a missing photo.
+    if (listing.imageUrl) {
+      await deleteListingImage(listing.imageUrl, userId);
     }
     res.json({ success: true });
   });
@@ -161,7 +137,7 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
     
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const bookings = await storage.getBookingsByUser(userId);
     res.json(bookings);
   });
@@ -171,7 +147,7 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
     
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const id = Number(req.params.id);
     
     if (isNaN(id)) {
@@ -194,7 +170,7 @@ export async function registerRoutes(
     }
 
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const user = await storage.getUser(userId);
 
       if (!user) {
@@ -217,7 +193,7 @@ export async function registerRoutes(
     }
 
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const user = await storage.getUser(userId);
 
       if (!user) {
@@ -228,7 +204,7 @@ export async function registerRoutes(
         return res.json({ alreadyActive: true });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
 
       let accountId = user.stripeAccountId;
 
@@ -248,7 +224,7 @@ export async function registerRoutes(
         await storage.updateStripeAccount(userId, accountId, 'pending');
       }
 
-      const baseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
+      const baseUrl = APP_URL;
 
       const accountLink = await stripe.accountLinks.create({
         account: accountId,
@@ -270,14 +246,14 @@ export async function registerRoutes(
     }
 
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const user = await storage.getUser(userId);
 
       if (!user || !user.stripeAccountId) {
         return res.json({ status: 'not_started' });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
       const account = await stripe.accounts.retrieve(user.stripeAccountId);
 
       let status = 'pending';
@@ -303,14 +279,8 @@ export async function registerRoutes(
 
   // === Stripe Payment Routes ===
   
-  app.get('/api/stripe/publishable-key', async (req, res) => {
-    try {
-      const publishableKey = await getStripePublishableKey();
-      res.json({ publishableKey });
-    } catch (error) {
-      console.error('Error getting Stripe publishable key:', error);
-      res.status(500).json({ message: 'Payment system unavailable' });
-    }
+  app.get('/api/stripe/publishable-key', (req, res) => {
+    res.json({ publishableKey: getStripePublishableKey() });
   });
 
   app.post('/api/checkout', async (req, res) => {
@@ -348,7 +318,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "This host hasn't set up payouts yet. Please try another listing." });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
 
       if (host.stripeAccountStatus !== 'active') {
         const account = await stripe.accounts.retrieve(host.stripeAccountId);
@@ -359,7 +329,7 @@ export async function registerRoutes(
         }
       }
 
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
 
       // If the driver backed out of an earlier checkout for this same slot,
       // release that hold so it doesn't block them. Expire its Stripe session
@@ -386,7 +356,7 @@ export async function registerRoutes(
         throw err;
       }
 
-      const baseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
+      const baseUrl = APP_URL;
 
       let session;
       try {
@@ -455,7 +425,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Session ID is required" });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
       const session = await stripe.checkout.sessions.retrieve(session_id);
 
       if (session.payment_status !== 'paid') {
@@ -463,7 +433,7 @@ export async function registerRoutes(
       }
 
       const metadata = session.metadata;
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
 
       if (!metadata || !metadata.listingId || !metadata.startTime || !metadata.endTime) {
         return res.status(400).json({ message: "Invalid session metadata" });
@@ -482,15 +452,21 @@ export async function registerRoutes(
     }
   });
 
-  // Seed data function
-  async function seedDatabase() {
-    const listings = await storage.getListings();
-    if (listings.length === 0) {
-      console.log("Database seeded with initial structure.");
+  // === Scheduled jobs ===
+
+  // Deletes expired login sessions. Vercel Cron calls this daily (see
+  // vercel.json) with "Authorization: Bearer <CRON_SECRET>". On a long-running
+  // server, connect-pg-simple prunes on its own, so this is only needed on Vercel.
+  app.get('/api/cron/prune-sessions', async (req, res) => {
+    if (!CRON_SECRET || req.headers.authorization !== `Bearer ${CRON_SECRET}`) {
+      return res.status(401).json({ message: "Unauthorized" });
     }
-  }
-
-  await seedDatabase();
-
-  return httpServer;
+    try {
+      const result = await pool.query('DELETE FROM "sessions" WHERE "expire" < NOW()');
+      res.json({ deleted: result.rowCount ?? 0 });
+    } catch (error) {
+      console.error('Prune sessions error:', error);
+      res.status(500).json({ message: 'Failed to prune sessions' });
+    }
+  });
 }

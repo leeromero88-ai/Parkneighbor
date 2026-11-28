@@ -8,5 +8,5 @@ tailwind-merge | Utility for merging Tailwind CSS classes safely
 ## Notes
 - Images are stored as URL strings in the database.
 - Price is stored in cents (integer). Frontend must format to currency.
-- Uses Replit Auth: `useAuth` hook handles user state.
+- Uses Google sign-in (OpenID Connect): `useAuth` hook handles user state.
 - `use-auth.ts` is already provided by the system, so we import from `@/hooks/use-auth`.
