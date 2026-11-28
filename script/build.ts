@@ -19,6 +19,7 @@ const allowlist = [
   "memorystore",
   "nanoid",
   "nodemailer",
+  "openid-client",
   "openai",
   "passport",
   "passport-local",
