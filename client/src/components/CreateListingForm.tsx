@@ -77,7 +77,9 @@ export function CreateListingForm() {
       // 2. Upload the file straight to S3. "file" must be the last field.
       const formData = new FormData();
       Object.entries(fields as Record<string, string>).forEach(([key, value]) => formData.append(key, value));
-      formData.append("file", file);
+      // Give the part an explicit filename: S3 only treats a form part as the
+      // upload when it carries one.
+      formData.append("file", file, file.name || "photo");
 
       const uploadRes = await fetch(url, { method: "POST", body: formData });
       if (!uploadRes.ok) {
