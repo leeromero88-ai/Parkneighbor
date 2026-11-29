@@ -10,7 +10,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { format } from "date-fns";
+import { format, startOfDay, endOfDay } from "date-fns";
 import { CalendarIcon, Loader2, Upload, X, ImageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { useState, useRef } from "react";
@@ -105,8 +105,14 @@ export function CreateListingForm() {
   };
 
   const onSubmit = (data: FormValues) => {
+    if (endOfDay(data.availableTo) < startOfDay(data.availableFrom)) {
+      toast({ title: "Invalid dates", description: "'Available To' must be on or after 'Available From'", variant: "destructive" });
+      return;
+    }
     const apiData = {
       ...data,
+      availableFrom: startOfDay(data.availableFrom),
+      availableTo: endOfDay(data.availableTo),
       price: Math.round(data.price * 100), 
     };
     
