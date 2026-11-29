@@ -35,6 +35,16 @@ export const listings = pgTable("listings", {
   archivedAt: timestamp("archived_at"),
 });
 
+// Stadium events drivers can book parking for. The window is the span a
+// parking booking covers (arrive early, leave after), not the show itself.
+export const events = pgTable("events", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  startsAt: timestamp("starts_at"), // Kickoff / showtime, when known
+  windowStart: timestamp("window_start").notNull(),
+  windowEnd: timestamp("window_end").notNull(),
+});
+
 export const bookings = pgTable("bookings", {
   id: serial("id").primaryKey(),
   listingId: integer("listing_id").notNull().references(() => listings.id),
@@ -118,6 +128,7 @@ export type ListingWithSpots = Listing & { spotsLeft: number };
 export type InsertListing = z.infer<typeof insertListingSchema>;
 export type CreateListingRequest = InsertListing;
 
+export type StadiumEvent = typeof events.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
 export type CreateBookingRequest = InsertBooking;

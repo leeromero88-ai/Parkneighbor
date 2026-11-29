@@ -1,8 +1,8 @@
 import { db } from "./db";
 import { 
-  listings, bookings, users,
+  listings, bookings, events, users,
   type Listing, type ListingWithSpots, type InsertListing, 
-  type Booking, type InsertBooking, 
+  type Booking, type InsertBooking, type StadiumEvent, 
   type BookingWithListing
 } from "@shared/schema";
 import type { User } from "@shared/models/auth";
@@ -99,6 +99,9 @@ export interface IStorage {
   ): Promise<Listing | undefined>;
   hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean>;
   
+  // Events
+  getUpcomingEvents(): Promise<StadiumEvent[]>;
+
   // Bookings
   getBookingsByUser(userId: string): Promise<BookingWithListing[]>;
   getBookingById(id: number, userId: string): Promise<BookingWithListing | undefined>;
@@ -172,6 +175,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   // True if a confirmed booking or a live checkout hold overlaps the window.
+  // Events that haven't finished yet, soonest first.
+  async getUpcomingEvents(): Promise<StadiumEvent[]> {
+    return await db.select().from(events).where(gt(events.windowEnd, new Date())).orderBy(events.windowStart);
+  }
+
   async hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean> {
     const rows = await db.select({ id: bookings.id })
       .from(bookings)

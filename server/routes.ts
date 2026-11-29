@@ -116,6 +116,10 @@ export async function registerRoutes(app: Express): Promise<void> {
   });
 
   // Get current user's listings
+  app.get('/api/events', async (_req, res) => {
+    res.json(await storage.getUpcomingEvents());
+  });
+
   app.get('/api/my-listings', async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
