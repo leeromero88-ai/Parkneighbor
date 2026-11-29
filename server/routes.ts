@@ -49,7 +49,7 @@ export async function registerRoutes(app: Express): Promise<void> {
   app.get(api.listings.get.path, async (req, res) => {
     const id = Number(req.params.id);
     const listing = await storage.getListing(id);
-    if (!listing) {
+    if (!listing || listing.archivedAt) {
       return res.status(404).json({ message: "Listing not found" });
     }
     res.json(listing);
@@ -129,10 +129,10 @@ export async function registerRoutes(app: Express): Promise<void> {
       deleted = await storage.deleteListing(id, userId);
     } catch (err: any) {
       // 23503 = foreign key violation: the listing has bookings attached.
+      // Keep the history and just hide the listing.
       if (err?.code === "23503" || err?.cause?.code === "23503") {
-        return res.status(409).json({
-          message: "This spot has bookings and can't be removed.",
-        });
+        await storage.archiveListing(id, userId);
+        return res.json({ success: true, archived: true });
       }
       throw err;
     }
@@ -145,6 +145,42 @@ export async function registerRoutes(app: Express): Promise<void> {
       await deleteListingImage(listing.imageUrl, userId);
     }
     res.json({ success: true });
+  });
+
+  // Re-open a listing for new dates (e.g. the next game). Owner only.
+  app.patch('/api/listings/:id/dates', async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (isNaN(id)) {
+      return res.status(400).json({ message: "Invalid listing ID" });
+    }
+    const parsed = z.object({
+      availableFrom: z.coerce.date(),
+      availableTo: z.coerce.date(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Please choose valid dates" });
+    }
+    const { availableFrom, availableTo } = parsed.data;
+    if (availableTo <= availableFrom) {
+      return res.status(400).json({ message: "'Available To' must be after 'Available From'" });
+    }
+    if (availableTo <= new Date()) {
+      return res.status(400).json({ message: "These dates are already in the past" });
+    }
+
+    const listing = await storage.getListing(id);
+    if (!listing || listing.archivedAt || listing.userId !== userId) {
+      return res.status(404).json({ message: "Listing not found or you don't own it" });
+    }
+    if (await storage.hasBookingsInWindow(id, availableFrom, availableTo)) {
+      return res.status(409).json({ message: "A booking already exists in these dates. Pick different dates." });
+    }
+    const updated = await storage.updateListingDates(id, userId, availableFrom, availableTo);
+    res.json(updated);
   });
 
   // === Bookings Routes ===
@@ -322,7 +358,7 @@ export async function registerRoutes(app: Express): Promise<void> {
 
     try {
       const listing = await storage.getListing(listingId);
-      if (!listing) {
+      if (!listing || listing.archivedAt) {
         return res.status(404).json({ message: "Listing not found" });
       }
 

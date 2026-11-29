@@ -1,87 +1,92 @@
 # ParkNeighbor
 
-A parking marketplace app that connects drivers looking for parking near Hard Rock Stadium with neighbors offering their driveways and parking spaces.
+A parking marketplace for game days at Hard Rock Stadium. Neighbors list their driveways and spare spots; drivers find and book them, and hosts get paid out automatically.
 
-## Overview
-- **Purpose**: Help drivers find affordable, convenient parking near Hard Rock Stadium while allowing neighbors to earn money from their unused parking spaces.
-- **Target Users**: Event-goers (drivers) and local homeowners (hosts)
+**Live demo:** https://parkneighbor.vercel.app (Stripe test mode: use card `4242 4242 4242 4242`, any future date, any CVC)
 
-## Project Structure
+<!-- Add screenshots to docs/screenshots/ and uncomment:
+![Find parking](docs/screenshots/find-parking.png)
+![Listing details](docs/screenshots/listing-details.png)
+![Booking confirmed](docs/screenshots/booking-confirmed.png)
+-->
+
+## What it does
+
+- **Drivers** browse spots near the stadium, reserve one, and pay by card.
+- **Hosts** sign in with Google, list a spot with a photo, connect a bank account through Stripe Connect, and get paid when a driver books.
+- **No double bookings.** A slot is held while the driver checks out. Overlapping bookings are refused, and if two drivers somehow pay for the same slot, the later one is refunded automatically.
+
+## Tech stack
+
+| Area | Tools |
+|---|---|
+| Frontend | React, Vite, TypeScript, Tailwind CSS, shadcn/ui, wouter, TanStack Query |
+| Backend | Node.js, Express, TypeScript, Zod validation |
+| Database | PostgreSQL on Neon, Drizzle ORM |
+| Auth | Google sign-in through OpenID Connect, server-side sessions |
+| Payments | Stripe Checkout, Stripe Connect (Express accounts, destination charges), webhooks |
+| Storage | Amazon S3, photos uploaded straight from the browser with presigned URLs |
+| Hosting | Vercel (static client plus a serverless API), daily cron to prune sessions |
+| Security | helmet headers, rate limiting, schema validation on every request, secrets only in environment variables |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    B[Browser<br/>React app] -->|API calls| A[Express API<br/>Vercel Function]
+    B -->|presigned PUT| S3[(Amazon S3<br/>listing photos)]
+    A --> DB[(Neon Postgres)]
+    A -->|create Checkout session| ST[Stripe]
+    B -->|pay| ST
+    ST -->|webhook: payment completed| A
+    A -->|confirm booking, or refund if slot was taken| DB
+    ST -->|payout| H[Host bank account]
+    B -->|sign in| G[Google OIDC]
+    G --> A
 ```
-client/                  # React frontend (Vite)
-├── src/
-│   ├── assets/         # Static assets (logo.png)
-│   ├── components/     # Reusable UI components
-│   ├── pages/          # Page components
-│   ├── hooks/          # Custom React hooks
-│   └── lib/            # Utility functions
-server/                  # Express backend
-├── app.ts              # createApp(): the configured Express app
-├── index.ts            # Long-running server (local dev, AWS)
-├── vercel.ts           # Vercel Function entry (bundled to dist/vercel.cjs)
-├── config.ts           # All environment settings, validated at startup
-├── auth/               # Google sign-in (OpenID Connect) + sessions
-├── routes.ts           # API endpoints
-├── storage.ts          # Database operations
-├── uploads.ts          # Listing photos (S3 presigned uploads)
-├── bookingConfirmation.ts # Confirms paid Stripe sessions, refunds conflicts
-├── webhookHandlers.ts  # Stripe webhook
-└── db.ts               # Database connection
-api/index.js             # Vercel Function wrapper (loads dist/vercel.cjs)
-shared/                  # Shared types and schemas
-├── schema.ts           # Drizzle ORM schemas
-├── routes.ts           # API contract definitions
-└── models/             # Auth models
+
+**Booking flow**
+1. The driver picks a spot. The server creates a *pending* booking that holds the slot and starts a Stripe Checkout session.
+2. After payment, the booking is confirmed by the Stripe webhook (and by the success page as a fallback).
+3. If the slot was taken in the meantime, the payment is refunded automatically.
+4. The host's share goes to their connected bank account; the platform keeps a $4.00 fee per booking.
+
+## Project structure
+
+```
+client/          React frontend (pages, components, hooks)
+server/          Express backend
+  app.ts           configured Express app (security, routes)
+  routes.ts        API endpoints
+  storage.ts       database operations
+  uploads.ts       S3 presigned uploads
+  bookingConfirmation.ts   confirms paid sessions, refunds conflicts
+  webhookHandlers.ts       Stripe webhook
+shared/          Drizzle schema and types shared by client and server
+api/             Vercel Function entry
+script/          Build script
 ```
 
-## Running
-1. Copy `.env.example` to `.env` and fill it in. The server refuses to start
-   and lists anything missing.
-2. `npm run db:push` to create or update the database tables.
-3. `npm run dev`, then open http://localhost:5000.
-4. For Stripe webhooks locally:
-   `stripe listen --forward-to localhost:5000/api/stripe/webhook`.
-   Put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`.
+## Run it locally
 
-Production: `npm run build && npm start` (AWS/containers) or deploy to
-Vercel, which uses `vercel.json`.
+1. `npm install`
+2. Copy `.env.example` to `.env` and fill it in. The server refuses to start and lists anything missing.
+3. `npm run db:push` to create the tables.
+4. `npm run dev`, then open http://localhost:5000.
+5. For Stripe webhooks locally: `stripe listen --forward-to localhost:5000/api/stripe/webhook`, and put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`.
 
-## Recent Changes
-- 2026-01-19: Initial build with Replit Auth
-- 2026-01-19: Renamed app to "ParkNeighbor"
-- 2026-01-19: Added custom logo
-- 2026-01-19: Integrated Stripe payments with $4.00 transaction fee
-- 2026-01-19: Added Terms of Service, liability disclaimers, and footer
-- 2026-01-19: Added About Us page with company info, how it works, and contact section
-- 2026-02-21: Added Stripe Connect for host payouts (Express accounts, destination charges)
+Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`).
 
-## User Preferences
-- App name: ParkNeighbor
-- Target location: Hard Rock Stadium area
-- Transaction fee: $4.00 per booking (charged to drivers)
+## Notes
 
-## Technical Notes
-- Google sign-in through OpenID Connect (any OIDC provider works by changing
-  `OIDC_ISSUER_URL` / client ID / secret, e.g. Amazon Cognito later). Users get
-  an app-owned ID, and `users.auth_subject` stores the provider's ID. A new
-  provider's login is linked to an existing user by verified email.
-- PostgreSQL database for data storage
-- Price stored in cents (integer)
-- All dates stored as timestamps
-- The domain is configured only in `APP_URL`
-- Listing photos are uploaded by the browser straight to S3 (presigned POST, 5 MB max)
-- Stripe integration for payments:
-  - Webhook at /api/stripe/webhook, verified with `STRIPE_WEBHOOK_SECRET`.
-    Subscribe it to `checkout.session.completed`,
-    `checkout.session.async_payment_succeeded` and `checkout.session.expired`.
-  - $4.00 (400 cents) transaction fee added to each booking
-  - A slot is held as a "pending" booking during checkout and confirmed only
-    after payment (verify page or webhook). Overlapping bookings are refused,
-    and a paid booking that loses a race is refunded automatically.
-  - Stripe Connect (Express accounts) for host payouts:
-    - Hosts onboard at /host/onboarding, linking bank accounts through Stripe
-    - Users table has stripeAccountId and stripeAccountStatus fields
-    - Checkout uses destination charges: total charge = listing price + $4.00 fee
-    - application_fee_amount = $4.00 (kept by platform), remainder goes to host
-    - Hosts can create listings without onboarding, but bookings are blocked until active
-    - Routes: GET /api/stripe/connect/status, POST /api/stripe/connect/create-account, GET /api/stripe/connect/verify
+- Prices are stored in cents. Dates are stored as timestamps.
+- Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.
+- The domain is configured only in `APP_URL`.
+- The Stripe webhook listens for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`.
+
+## Roadmap
+
+- Custom domain (parkneighbor.app)
+- Move hosting to AWS (ECS Fargate, RDS, Cognito, CloudFront)
+- Host dashboard with earnings and payout history
+- Reviews and ratings

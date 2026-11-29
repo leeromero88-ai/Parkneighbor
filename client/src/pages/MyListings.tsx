@@ -1,11 +1,13 @@
-import { useMyListings, useDeleteListing } from "@/hooks/use-listings";
+import { useMyListings, useDeleteListing, useRelistListing } from "@/hooks/use-listings";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, MapPin, PlusCircle, Trash2, DollarSign, Calendar } from "lucide-react";
+import { Loader2, MapPin, PlusCircle, Trash2, DollarSign, Calendar, RefreshCw } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Link, useLocation } from "wouter";
-import { format } from "date-fns";
+import { format, startOfDay, endOfDay } from "date-fns";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -15,6 +17,10 @@ export default function MyListings() {
   const deleteMutation = useDeleteListing();
   const [, setLocation] = useLocation();
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const relistMutation = useRelistListing();
+  const [relistId, setRelistId] = useState<number | null>(null);
+  const [relistFrom, setRelistFrom] = useState("");
+  const [relistTo, setRelistTo] = useState("");
 
   if (authLoading || isLoading) {
     return (
@@ -44,6 +50,24 @@ export default function MyListings() {
         onSuccess: () => setDeleteId(null),
       });
     }
+  };
+
+  const openRelist = (id: number) => {
+    const today = format(new Date(), "yyyy-MM-dd");
+    setRelistFrom(today);
+    setRelistTo(today);
+    setRelistId(id);
+  };
+
+  const handleRelist = () => {
+    if (relistId === null || !relistFrom || !relistTo) return;
+    // <input type="date"> gives "yyyy-MM-dd"; parse as a local date.
+    const from = startOfDay(new Date(`${relistFrom}T00:00:00`));
+    const to = endOfDay(new Date(`${relistTo}T00:00:00`));
+    relistMutation.mutate(
+      { id: relistId, availableFrom: from, availableTo: to },
+      { onSuccess: () => setRelistId(null) },
+    );
   };
 
   return (
@@ -115,6 +139,14 @@ export default function MyListings() {
                         <Button
                           variant="outline"
                           size="sm"
+                          onClick={() => openRelist(listing.id)}
+                          data-testid={`button-relist-listing-${listing.id}`}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5 mr-1" /> Relist
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
                           className="text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => setDeleteId(listing.id)}
                           data-testid={`button-delete-listing-${listing.id}`}
@@ -131,12 +163,39 @@ export default function MyListings() {
         )}
       </div>
 
+      <Dialog open={relistId !== null} onOpenChange={(open) => !open && setRelistId(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Relist this spot</DialogTitle>
+            <DialogDescription>
+              Choose the new dates (for example, the next game). Photo and details stay the same.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="grid gap-2">
+              <Label htmlFor="relist-from">Available from</Label>
+              <Input id="relist-from" type="date" value={relistFrom} min={format(new Date(), "yyyy-MM-dd")} onChange={(e) => setRelistFrom(e.target.value)} />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="relist-to">Available to</Label>
+              <Input id="relist-to" type="date" value={relistTo} min={relistFrom} onChange={(e) => setRelistTo(e.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRelistId(null)}>Cancel</Button>
+            <Button onClick={handleRelist} disabled={relistMutation.isPending || !relistFrom || !relistTo}>
+              {relistMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save dates"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={deleteId !== null} onOpenChange={(open) => !open && setDeleteId(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Remove Listing</DialogTitle>
             <DialogDescription>
-              Are you sure you want to remove this parking spot? This action cannot be undone.
+              Are you sure you want to remove this parking spot? It will no longer appear on the site. Past bookings are kept.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

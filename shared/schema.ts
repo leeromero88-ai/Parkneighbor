@@ -21,6 +21,9 @@ export const listings = pgTable("listings", {
   availableFrom: timestamp("available_from").notNull(),
   availableTo: timestamp("available_to").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
+  // Set when a host removes a listing that has bookings: it is hidden from the
+  // site but kept so booking and payment history stays intact.
+  archivedAt: timestamp("archived_at"),
 });
 
 export const bookings = pgTable("bookings", {
@@ -45,7 +48,8 @@ export const bookings = pgTable("bookings", {
 export const insertListingSchema = createInsertSchema(listings).omit({ 
   id: true, 
   userId: true, 
-  createdAt: true 
+  createdAt: true,
+  archivedAt: true,
 }).extend({
     price: z.coerce.number().min(1, "Price must be at least 1 cent"),
     availableFrom: z.coerce.date(),

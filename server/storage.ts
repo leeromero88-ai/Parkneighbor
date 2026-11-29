@@ -74,6 +74,9 @@ export interface IStorage {
   getListing(id: number): Promise<Listing | undefined>;
   createListing(listing: InsertListing & { userId: string }): Promise<Listing>;
   deleteListing(id: number, userId: string): Promise<boolean>;
+  archiveListing(id: number, userId: string): Promise<boolean>;
+  updateListingDates(id: number, userId: string, availableFrom: Date, availableTo: Date): Promise<Listing | undefined>;
+  hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean>;
   
   // Bookings
   getBookingsByUser(userId: string): Promise<BookingWithListing[]>;
@@ -93,7 +96,7 @@ export interface IStorage {
 
 export class DatabaseStorage implements IStorage {
   async getListings(): Promise<Listing[]> {
-    return await db.select().from(listings).orderBy(desc(listings.createdAt));
+    return await db.select().from(listings).where(isNull(listings.archivedAt)).orderBy(desc(listings.createdAt));
   }
 
   async getListing(id: number): Promise<Listing | undefined> {
@@ -102,7 +105,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getListingsByUser(userId: string): Promise<Listing[]> {
-    return await db.select().from(listings).where(eq(listings.userId, userId)).orderBy(desc(listings.createdAt));
+    return await db.select().from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
   }
 
   async createListing(insertListing: InsertListing & { userId: string }): Promise<Listing> {
@@ -113,6 +116,31 @@ export class DatabaseStorage implements IStorage {
   async deleteListing(id: number, userId: string): Promise<boolean> {
     const result = await db.delete(listings).where(and(eq(listings.id, id), eq(listings.userId, userId))).returning();
     return result.length > 0;
+  }
+
+  async archiveListing(id: number, userId: string): Promise<boolean> {
+    const result = await db.update(listings)
+      .set({ archivedAt: new Date() })
+      .where(and(eq(listings.id, id), eq(listings.userId, userId), isNull(listings.archivedAt)))
+      .returning();
+    return result.length > 0;
+  }
+
+  async updateListingDates(id: number, userId: string, availableFrom: Date, availableTo: Date): Promise<Listing | undefined> {
+    const [listing] = await db.update(listings)
+      .set({ availableFrom, availableTo })
+      .where(and(eq(listings.id, id), eq(listings.userId, userId), isNull(listings.archivedAt)))
+      .returning();
+    return listing;
+  }
+
+  // True if a confirmed booking or a live checkout hold overlaps the window.
+  async hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean> {
+    const rows = await db.select({ id: bookings.id })
+      .from(bookings)
+      .where(and(overlapsWindow(listingId, startTime, endTime), blocksSlot))
+      .limit(1);
+    return rows.length > 0;
   }
 
   async getBookingsByUser(userId: string): Promise<BookingWithListing[]> {
