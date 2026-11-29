@@ -85,8 +85,11 @@ export function CreateListingForm() {
         // so a failed upload says why.
         const body = await uploadRes.text().catch(() => "");
         const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1];
+        const detail = body.match(/<Message>([^<]+)<\/Message>/)?.[1];
         throw new Error(
-          code ? `Failed to upload image (${code})` : `Failed to upload image (HTTP ${uploadRes.status})`,
+          code
+            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""})`
+            : `Failed to upload image (HTTP ${uploadRes.status})`,
         );
       }
 
