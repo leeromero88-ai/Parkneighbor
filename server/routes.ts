@@ -124,7 +124,18 @@ export async function registerRoutes(app: Express): Promise<void> {
       return res.status(404).json({ message: "Listing not found or you don't own it" });
     }
 
-    const deleted = await storage.deleteListing(id, userId);
+    let deleted: boolean;
+    try {
+      deleted = await storage.deleteListing(id, userId);
+    } catch (err: any) {
+      // 23503 = foreign key violation: the listing has bookings attached.
+      if (err?.code === "23503" || err?.cause?.code === "23503") {
+        return res.status(409).json({
+          message: "This spot has bookings and can't be removed.",
+        });
+      }
+      throw err;
+    }
     if (!deleted) {
       return res.status(404).json({ message: "Failed to delete listing" });
     }
