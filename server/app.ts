@@ -1,4 +1,6 @@
 import express, { type Request, Response, NextFunction, type Express } from "express";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import { registerRoutes } from "./routes";
 import { WebhookHandlers } from "./webhookHandlers";
 import { getConfig } from "./config";
@@ -29,6 +31,27 @@ export async function createApp(): Promise<Express> {
   getConfig();
 
   const app = express();
+
+  // Vercel and AWS put a proxy in front of the app; trust it so rate limits
+  // see the real client IP.
+  app.set("trust proxy", 1);
+
+  // Security headers for API responses (the website itself is static).
+  app.use(helmet());
+
+  // Basic abuse protection: general cap, plus a stricter cap on the
+  // endpoints that cost money or write data.
+  const limiter = (max: number) =>
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { message: "Too many requests, please try again later." },
+    });
+  app.use("/api", limiter(300));
+  app.use("/api/checkout", limiter(30));
+  app.use("/api/upload", limiter(30));
 
   // Must be registered before express.json(): Stripe signs the raw body.
   app.post(
