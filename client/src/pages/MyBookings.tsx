@@ -85,7 +85,7 @@ function BookingCard({ booking }: { booking: any }) {
             <CheckCircle className="h-4 w-4" /> Paid
           </div>
           <Link href={`/listing/${booking.listing.id}`}>
-            <Button variant="link" size="sm" className="px-0">View Spot Details</Button>
+            <Button variant="ghost" size="sm" className="px-0">View Spot Details</Button>
           </Link>
         </div>
       </CardContent>

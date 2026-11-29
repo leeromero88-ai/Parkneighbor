@@ -1,6 +1,6 @@
-import { useRoute, Link, useLocation } from "wouter";
+import { useRoute, Link } from "wouter";
 import { useListing } from "@/hooks/use-listings";
-import { useCreateBooking } from "@/hooks/use-bookings";
+import { useCheckout } from "@/hooks/use-bookings";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2, MapPin, Check, Shield, User, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,20 +138,15 @@ export default function ListingDetails() {
 }
 
 function BookingDialog({ listing }: { listing: any }) {
-  const { mutate, isPending } = useCreateBooking();
+  // Redirects to Stripe Checkout. The booking is confirmed only after payment.
+  const { mutate, isPending } = useCheckout();
   const [open, setOpen] = useState(false);
-  const [, setLocation] = useLocation();
 
   const handleBook = () => {
     mutate({
       listingId: listing.id,
-      startTime: new Date(listing.availableFrom),
-      endTime: new Date(listing.availableTo),
-    }, {
-      onSuccess: (booking) => {
-        setOpen(false);
-        setLocation(`/booking/confirmed?id=${booking.id}`);
-      }
+      startTime: new Date(listing.availableFrom).toISOString(),
+      endTime: new Date(listing.availableTo).toISOString(),
     });
   };
 
@@ -200,7 +195,7 @@ function BookingDialog({ listing }: { listing: any }) {
           <Button variant="outline" onClick={() => setOpen(false)} data-testid="button-cancel-booking">Cancel</Button>
           <Button onClick={handleBook} disabled={isPending} data-testid="button-confirm-booking">
             {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Confirm Booking
+            Continue to Payment
           </Button>
         </DialogFooter>
       </DialogContent>

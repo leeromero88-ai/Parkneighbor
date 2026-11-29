@@ -1,45 +1,41 @@
 import type { Express } from "express";
-import type { Server } from "http";
-import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
-import { storage } from "./storage";
+import { setupAuth, registerAuthRoutes, getUserId } from "./auth";
+import {
+  storage,
+  BookingConflictError,
+  TRANSACTION_FEE_CENTS,
+  CHECKOUT_SESSION_TTL_SECONDS,
+} from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
-import { insertListingSchema, insertBookingSchema } from "@shared/schema";
-import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
-import multer from "multer";
-import path from "path";
-import fs from "fs";
+import { insertListingSchema, checkoutRequestSchema } from "@shared/schema";
+import { getStripe, getStripePublishableKey } from "./stripeClient";
+import { confirmPaidCheckoutSession } from "./bookingConfirmation";
+import { getConfig } from "./config";
+import {
+  ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_BYTES,
+  createListingImageUpload,
+  deleteListingImage,
+  isOwnedImageUrl,
+} from "./uploads";
+import { pool } from "./db";
 
-const uploadsDir = path.join(process.cwd(), "uploads");
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
-
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: uploadsDir,
-    filename: (req, file, cb) => {
-      const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-      const ext = path.extname(file.originalname);
-      cb(null, `listing-${uniqueSuffix}${ext}`);
-    },
+const imageUploadRequestSchema = z.object({
+  contentType: z.enum(ALLOWED_IMAGE_TYPES as [string, ...string[]], {
+    errorMap: () => ({ message: "Only JPEG, PNG, WebP, and GIF images are allowed" }),
   }),
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    if (allowed.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Only JPEG, PNG, WebP, and GIF images are allowed"));
-    }
-  },
+  size: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_IMAGE_BYTES, { message: "Image must be under 5MB" }),
 });
 
-export async function registerRoutes(
-  httpServer: Server,
-  app: Express
-): Promise<Server> {
-  // Setup Replit Auth first
+export async function registerRoutes(app: Express): Promise<void> {
+  const { APP_URL, CRON_SECRET } = getConfig();
+
+  // Login must be set up before any route that checks req.isAuthenticated().
   await setupAuth(app);
   registerAuthRoutes(app);
 
@@ -53,7 +49,7 @@ export async function registerRoutes(
   app.get(api.listings.get.path, async (req, res) => {
     const id = Number(req.params.id);
     const listing = await storage.getListing(id);
-    if (!listing) {
+    if (!listing || listing.archivedAt) {
       return res.status(404).json({ message: "Listing not found" });
     }
     res.json(listing);
@@ -65,9 +61,12 @@ export async function registerRoutes(
     }
     
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const input = insertListingSchema.parse(req.body);
-      const listing = await storage.createListing({ ...input, userId });
+      if (input.imageUrl && !isOwnedImageUrl(input.imageUrl, userId)) {
+        return res.status(400).json({ message: "Invalid image", field: "imageUrl" });
+      }
+      const listing = await storage.createListing({ ...input, imageUrl: input.imageUrl || null, userId });
       res.status(201).json(listing);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -80,34 +79,23 @@ export async function registerRoutes(
     }
   });
 
-  // Serve uploaded images
-  app.use('/uploads', (await import('express')).default.static(uploadsDir));
-
-  // Image upload endpoint
-  app.post('/api/upload', (req, res, next) => {
+  // Returns a short-lived presigned S3 PUT. The browser uploads the photo
+  // straight to S3; the signature pins its content type and size (max 5 MB).
+  app.post('/api/upload', async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    next();
-  }, (req, res, next) => {
-    upload.single('image')(req, res, (err) => {
-      if (err instanceof multer.MulterError) {
-        if (err.code === 'LIMIT_FILE_SIZE') {
-          return res.status(400).json({ message: "Image must be under 5MB" });
-        }
-        return res.status(400).json({ message: "Upload error: " + err.message });
-      }
-      if (err) {
-        return res.status(400).json({ message: err.message });
-      }
-      next();
-    });
-  }, (req, res) => {
-    if (!req.file) {
-      return res.status(400).json({ message: "No image uploaded" });
+    const parsed = imageUploadRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0].message });
     }
-    const imageUrl = `/uploads/${req.file.filename}`;
-    res.json({ imageUrl });
+    try {
+      const upload = await createListingImageUpload(getUserId(req), parsed.data.contentType, parsed.data.size);
+      res.json(upload);
+    } catch (error) {
+      console.error('Upload presign error:', error);
+      res.status(500).json({ message: "Image uploads are unavailable right now" });
+    }
   });
 
   // Get current user's listings
@@ -115,7 +103,7 @@ export async function registerRoutes(
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const userListings = await storage.getListingsByUser(userId);
     res.json(userListings);
   });
@@ -125,7 +113,7 @@ export async function registerRoutes(
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const id = Number(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({ message: "Invalid listing ID" });
@@ -136,16 +124,63 @@ export async function registerRoutes(
       return res.status(404).json({ message: "Listing not found or you don't own it" });
     }
 
-    if (listing.imageUrl && listing.imageUrl.startsWith('/uploads/')) {
-      const filePath = path.join(uploadsDir, path.basename(listing.imageUrl));
-      try { fs.unlinkSync(filePath); } catch {}
+    let deleted: boolean;
+    try {
+      deleted = await storage.deleteListing(id, userId);
+    } catch (err: any) {
+      // 23503 = foreign key violation: the listing has bookings attached.
+      // Keep the history and just hide the listing.
+      if (err?.code === "23503" || err?.cause?.code === "23503") {
+        await storage.archiveListing(id, userId);
+        return res.json({ success: true, archived: true });
+      }
+      throw err;
     }
-
-    const deleted = await storage.deleteListing(id, userId);
     if (!deleted) {
       return res.status(404).json({ message: "Failed to delete listing" });
     }
+    // Only after the row is gone, so a failed delete never leaves a listing
+    // pointing at a missing photo.
+    if (listing.imageUrl) {
+      await deleteListingImage(listing.imageUrl, userId);
+    }
     res.json({ success: true });
+  });
+
+  // Re-open a listing for new dates (e.g. the next game). Owner only.
+  app.patch('/api/listings/:id/dates', async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (isNaN(id)) {
+      return res.status(400).json({ message: "Invalid listing ID" });
+    }
+    const parsed = z.object({
+      availableFrom: z.coerce.date(),
+      availableTo: z.coerce.date(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Please choose valid dates" });
+    }
+    const { availableFrom, availableTo } = parsed.data;
+    if (availableTo <= availableFrom) {
+      return res.status(400).json({ message: "'Available To' must be after 'Available From'" });
+    }
+    if (availableTo <= new Date()) {
+      return res.status(400).json({ message: "These dates are already in the past" });
+    }
+
+    const listing = await storage.getListing(id);
+    if (!listing || listing.archivedAt || listing.userId !== userId) {
+      return res.status(404).json({ message: "Listing not found or you don't own it" });
+    }
+    if (await storage.hasBookingsInWindow(id, availableFrom, availableTo)) {
+      return res.status(409).json({ message: "A booking already exists in these dates. Pick different dates." });
+    }
+    const updated = await storage.updateListingDates(id, userId, availableFrom, availableTo);
+    res.json(updated);
   });
 
   // === Bookings Routes ===
@@ -155,7 +190,7 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
     
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const bookings = await storage.getBookingsByUser(userId);
     res.json(bookings);
   });
@@ -165,7 +200,7 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
     
-    const userId = (req.user as any).claims.sub;
+    const userId = getUserId(req);
     const id = Number(req.params.id);
     
     if (isNaN(id)) {
@@ -180,30 +215,6 @@ export async function registerRoutes(
     res.json(booking);
   });
 
-  app.post(api.bookings.create.path, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    try {
-      const userId = (req.user as any).claims.sub;
-      const input = insertBookingSchema.parse(req.body);
-      const booking = await storage.createBooking({ ...input, userId });
-      res.status(201).json(booking);
-    } catch (err) {
-      if (err instanceof z.ZodError) {
-        return res.status(400).json({
-          message: err.errors[0].message,
-          field: err.errors[0].path.join('.')
-        });
-      }
-      if (err instanceof Error && err.message === "Listing not found") {
-        return res.status(404).json({ message: "Listing not found" });
-      }
-      throw err;
-    }
-  });
-
   // === Stripe Connect Routes ===
 
   app.get('/api/stripe/connect/status', async (req, res) => {
@@ -212,7 +223,7 @@ export async function registerRoutes(
     }
 
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const user = await storage.getUser(userId);
 
       if (!user) {
@@ -235,7 +246,7 @@ export async function registerRoutes(
     }
 
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const user = await storage.getUser(userId);
 
       if (!user) {
@@ -246,7 +257,7 @@ export async function registerRoutes(
         return res.json({ alreadyActive: true });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
 
       let accountId = user.stripeAccountId;
 
@@ -266,7 +277,7 @@ export async function registerRoutes(
         await storage.updateStripeAccount(userId, accountId, 'pending');
       }
 
-      const baseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
+      const baseUrl = APP_URL;
 
       const accountLink = await stripe.accountLinks.create({
         account: accountId,
@@ -288,14 +299,14 @@ export async function registerRoutes(
     }
 
     try {
-      const userId = (req.user as any).claims.sub;
+      const userId = getUserId(req);
       const user = await storage.getUser(userId);
 
       if (!user || !user.stripeAccountId) {
         return res.json({ status: 'not_started' });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
       const account = await stripe.accounts.retrieve(user.stripeAccountId);
 
       let status = 'pending';
@@ -321,14 +332,8 @@ export async function registerRoutes(
 
   // === Stripe Payment Routes ===
   
-  app.get('/api/stripe/publishable-key', async (req, res) => {
-    try {
-      const publishableKey = await getStripePublishableKey();
-      res.json({ publishableKey });
-    } catch (error) {
-      console.error('Error getting Stripe publishable key:', error);
-      res.status(500).json({ message: 'Payment system unavailable' });
-    }
+  app.get('/api/stripe/publishable-key', (req, res) => {
+    res.json({ publishableKey: getStripePublishableKey() });
   });
 
   app.post('/api/checkout', async (req, res) => {
@@ -336,16 +341,29 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
 
+    const parsed = checkoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issue = parsed.error.errors[0];
+      return res.status(400).json({ message: issue.message, field: issue.path.join('.') });
+    }
+    const { listingId, startTime, endTime } = parsed.data;
+
+    if (endTime <= startTime) {
+      return res.status(400).json({ message: "End time must be after start time" });
+    }
+    // A window that's already underway can still be booked, but not one that has ended.
+    if (endTime <= new Date()) {
+      return res.status(400).json({ message: "This time window has already ended" });
+    }
+
     try {
-      const { listingId, startTime, endTime } = req.body;
-      
-      if (!listingId) {
-        return res.status(400).json({ message: "Listing ID is required" });
+      const listing = await storage.getListing(listingId);
+      if (!listing || listing.archivedAt) {
+        return res.status(404).json({ message: "Listing not found" });
       }
 
-      const listing = await storage.getListing(listingId);
-      if (!listing) {
-        return res.status(404).json({ message: "Listing not found" });
+      if (startTime < listing.availableFrom || endTime > listing.availableTo) {
+        return res.status(400).json({ message: "Requested time is outside this listing's availability" });
       }
 
       const host = await storage.getUser(listing.userId);
@@ -353,7 +371,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "This host hasn't set up payouts yet. Please try another listing." });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
 
       if (host.stripeAccountStatus !== 'active') {
         const account = await stripe.accounts.retrieve(host.stripeAccountId);
@@ -364,42 +382,82 @@ export async function registerRoutes(
         }
       }
 
-      const userId = (req.user as any).claims.sub;
-      const TRANSACTION_FEE = 400;
+      const userId = getUserId(req);
 
-      const baseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
-      
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card'],
-        line_items: [
-          {
-            price_data: {
-              currency: 'usd',
-              product_data: {
-                name: listing.title,
-                description: `Parking at ${listing.address}`,
+      // If the driver backed out of an earlier checkout for this same slot,
+      // release that hold so it doesn't block them. Expire its Stripe session
+      // first so the old session can't be paid afterwards.
+      const ownHolds = await storage.getActivePendingHoldsForUser(listingId, userId, startTime, endTime);
+      for (const hold of ownHolds) {
+        if (hold.stripeSessionId) {
+          const oldSession = await stripe.checkout.sessions.retrieve(hold.stripeSessionId);
+          if (oldSession.status === 'complete') continue; // paid; it's being confirmed
+          if (oldSession.status === 'open') await stripe.checkout.sessions.expire(oldSession.id);
+        }
+        await storage.cancelPendingBooking(hold.id);
+      }
+
+      // Hold the slot before sending the driver to Stripe, so two drivers
+      // can't both pay for the same window.
+      let booking;
+      try {
+        booking = await storage.createPendingBooking({ listingId, userId, startTime, endTime });
+      } catch (err) {
+        if (err instanceof BookingConflictError) {
+          return res.status(409).json({ message: err.message });
+        }
+        throw err;
+      }
+
+      const baseUrl = APP_URL;
+
+      let session;
+      try {
+        session = await stripe.checkout.sessions.create({
+          payment_method_types: ['card'],
+          line_items: [
+            {
+              price_data: {
+                currency: 'usd',
+                product_data: {
+                  name: listing.title,
+                  description: `Parking at ${listing.address}`,
+                },
+                unit_amount: listing.price + TRANSACTION_FEE_CENTS,
               },
-              unit_amount: listing.price + TRANSACTION_FEE,
+              quantity: 1,
             },
-            quantity: 1,
+          ],
+          mode: 'payment',
+          expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_TTL_SECONDS,
+          payment_intent_data: {
+            application_fee_amount: TRANSACTION_FEE_CENTS,
+            transfer_data: {
+              destination: host.stripeAccountId,
+            },
           },
-        ],
-        mode: 'payment',
-        payment_intent_data: {
-          application_fee_amount: TRANSACTION_FEE,
-          transfer_data: {
-            destination: host.stripeAccountId,
+          success_url: `${baseUrl}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${baseUrl}/browse`,
+          metadata: {
+            bookingId: booking.id.toString(),
+            listingId: listingId.toString(),
+            userId,
+            startTime: startTime.toISOString(),
+            endTime: endTime.toISOString(),
           },
-        },
-        success_url: `${baseUrl}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${baseUrl}/browse`,
-        metadata: {
-          listingId: listingId.toString(),
-          userId,
-          startTime: startTime || new Date().toISOString(),
-          endTime: endTime || new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
-        },
-      });
+        });
+      } catch (err) {
+        await storage.cancelPendingBooking(booking.id);
+        throw err;
+      }
+
+      const attached = await storage.attachStripeSession(booking.id, session.id);
+      if (!attached) {
+        // The hold was released while the session was being created (another
+        // request from this driver for the same slot). Don't leave a payable session.
+        await stripe.checkout.sessions.expire(session.id).catch(() => {});
+        return res.status(409).json({ message: "Another checkout for this spot is in progress. Please try again." });
+      }
 
       res.json({ url: session.url });
     } catch (error: any) {
@@ -420,53 +478,48 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Session ID is required" });
       }
 
-      const stripe = await getUncachableStripeClient();
+      const stripe = getStripe();
       const session = await stripe.checkout.sessions.retrieve(session_id);
 
-      if (session.payment_status === 'paid') {
-        const metadata = session.metadata;
-        const userId = (req.user as any).claims.sub;
-        
-        if (!metadata || !metadata.listingId || !metadata.startTime || !metadata.endTime) {
-          return res.status(400).json({ message: "Invalid session metadata" });
-        }
-
-        if (metadata.userId !== userId) {
-          return res.status(403).json({ message: "Session does not belong to this user" });
-        }
-        
-        const existingBooking = await storage.getBookingBySessionId(session_id);
-        if (existingBooking) {
-          return res.json({ success: true, booking: existingBooking });
-        }
-
-        const booking = await storage.createBooking({
-          listingId: parseInt(metadata.listingId),
-          userId,
-          startTime: new Date(metadata.startTime),
-          endTime: new Date(metadata.endTime),
-          stripeSessionId: session_id,
-        });
-
-        return res.json({ success: true, booking });
+      if (session.payment_status !== 'paid') {
+        return res.json({ success: false, message: 'Payment not completed' });
       }
 
-      res.json({ success: false, message: 'Payment not completed' });
+      const metadata = session.metadata;
+      const userId = getUserId(req);
+
+      if (!metadata || !metadata.listingId || !metadata.startTime || !metadata.endTime) {
+        return res.status(400).json({ message: "Invalid session metadata" });
+      }
+
+      if (metadata.userId !== userId) {
+        return res.status(403).json({ message: "Session does not belong to this user" });
+      }
+
+      // Idempotent: safe even if the webhook already confirmed this session.
+      const result = await confirmPaidCheckoutSession(stripe, session);
+      res.json(result);
     } catch (error: any) {
       console.error('Verify checkout error:', error);
       res.status(500).json({ message: 'Failed to verify payment' });
     }
   });
 
-  // Seed data function
-  async function seedDatabase() {
-    const listings = await storage.getListings();
-    if (listings.length === 0) {
-      console.log("Database seeded with initial structure.");
+  // === Scheduled jobs ===
+
+  // Deletes expired login sessions. Vercel Cron calls this daily (see
+  // vercel.json) with "Authorization: Bearer <CRON_SECRET>". On a long-running
+  // server, connect-pg-simple prunes on its own, so this is only needed on Vercel.
+  app.get('/api/cron/prune-sessions', async (req, res) => {
+    if (!CRON_SECRET || req.headers.authorization !== `Bearer ${CRON_SECRET}`) {
+      return res.status(401).json({ message: "Unauthorized" });
     }
-  }
-
-  await seedDatabase();
-
-  return httpServer;
+    try {
+      const result = await pool.query('DELETE FROM "sessions" WHERE "expire" < NOW()');
+      res.json({ deleted: result.rowCount ?? 0 });
+    } catch (error) {
+      console.error('Prune sessions error:', error);
+      res.status(500).json({ message: 'Failed to prune sessions' });
+    }
+  });
 }

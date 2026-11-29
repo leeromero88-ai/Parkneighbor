@@ -30,9 +30,11 @@ export default function BookingSuccess() {
           <CardContent className="pt-8 pb-8 text-center space-y-6">
             <XCircle className="h-16 w-16 text-destructive mx-auto" />
             <div>
-              <h1 className="text-2xl font-bold mb-2">Payment Failed</h1>
+              <h1 className="text-2xl font-bold mb-2">
+                {data?.conflict ? "Spot No Longer Available" : "Payment Failed"}
+              </h1>
               <p className="text-muted-foreground">
-                {error?.message || "There was an issue processing your payment. Please try again."}
+                {error?.message || data?.message || "There was an issue processing your payment. Please try again."}
               </p>
             </div>
             <Button onClick={() => setLocation("/browse")} className="w-full" data-testid="button-browse-again">

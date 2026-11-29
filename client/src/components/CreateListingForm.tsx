@@ -10,7 +10,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { format } from "date-fns";
+import { format, startOfDay, endOfDay } from "date-fns";
 import { CalendarIcon, Loader2, Upload, X, ImageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { useState, useRef } from "react";
@@ -21,6 +21,10 @@ const formSchema = insertListingSchema.extend({
 });
 
 type FormValues = z.infer<typeof formSchema>;
+
+// Also enforced by the server and by S3 itself.
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export function CreateListingForm() {
   const [, setLocation] = useLocation();
@@ -44,25 +48,49 @@ export function CreateListingForm() {
   });
 
   const handleImageUpload = async (file: File) => {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      toast({ title: "Upload Failed", description: "Only JPEG, PNG, WebP, and GIF images are allowed", variant: "destructive" });
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast({ title: "Upload Failed", description: "Image must be under 5MB", variant: "destructive" });
+      return;
+    }
+
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append("image", file);
-
-      const res = await fetch("/api/upload", {
+      // 1. Ask the server for a one-time upload URL.
+      const presignRes = await fetch("/api/upload", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: file.type, size: file.size }),
         credentials: "include",
       });
 
-      if (!res.ok) {
-        const json = await res.json();
+      if (!presignRes.ok) {
+        const json = await presignRes.json().catch(() => ({}));
         throw new Error(json.message || "Failed to upload image");
       }
 
-      const data = await res.json();
-      form.setValue("imageUrl", data.imageUrl);
-      setPreviewUrl(data.imageUrl);
+      const { url, headers, imageUrl } = await presignRes.json();
+
+      // 2. Upload the file straight to S3.
+      const uploadRes = await fetch(url, { method: "PUT", headers, body: file });
+      if (!uploadRes.ok) {
+        // S3 answers with XML like <Code>AccessDenied</Code>; show the code
+        // so a failed upload says why.
+        const body = await uploadRes.text().catch(() => "");
+        const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1];
+        const detail = body.match(/<Message>([^<]+)<\/Message>/)?.[1];
+        throw new Error(
+          code
+            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""})`
+            : `Failed to upload image (HTTP ${uploadRes.status})`,
+        );
+      }
+
+      form.setValue("imageUrl", imageUrl);
+      setPreviewUrl(imageUrl);
     } catch (error: any) {
       toast({ title: "Upload Failed", description: error.message, variant: "destructive" });
     } finally {
@@ -77,8 +105,14 @@ export function CreateListingForm() {
   };
 
   const onSubmit = (data: FormValues) => {
+    if (endOfDay(data.availableTo) < startOfDay(data.availableFrom)) {
+      toast({ title: "Invalid dates", description: "'Available To' must be on or after 'Available From'", variant: "destructive" });
+      return;
+    }
     const apiData = {
       ...data,
+      availableFrom: startOfDay(data.availableFrom),
+      availableTo: endOfDay(data.availableTo),
       price: Math.round(data.price * 100), 
     };
     

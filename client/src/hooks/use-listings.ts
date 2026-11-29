@@ -130,3 +130,36 @@ export function useDeleteListing() {
     },
   });
 }
+
+
+export function useRelistListing() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: async (input: { id: number; availableFrom: Date; availableTo: Date }) => {
+      const res = await fetch(`/api/listings/${input.id}/dates`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          availableFrom: input.availableFrom.toISOString(),
+          availableTo: input.availableTo.toISOString(),
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.message || "Failed to update dates");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.listings.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/my-listings"] });
+      toast({ title: "Listing updated", description: "Your spot is open for the new dates." });
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+}

@@ -1,8 +1,7 @@
 import { sql } from "drizzle-orm";
 import { index, jsonb, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 
-// Session storage table.
-// (IMPORTANT) This table is mandatory for Replit Auth, don't drop it.
+// Login session storage (used by connect-pg-simple). Don't drop it.
 export const sessions = pgTable(
   "sessions",
   {
@@ -13,10 +12,13 @@ export const sessions = pgTable(
   (table) => [index("IDX_session_expire").on(table.expire)]
 );
 
-// User storage table.
-// (IMPORTANT) This table is mandatory for Replit Auth, don't drop it.
+// App users. `id` is the app's own ID, which listings and bookings reference.
+// `authSubject` is the user's ID at the login provider (OIDC "sub", stored as
+// "<issuer>|<sub>"), so switching providers later (e.g. Google -> Cognito)
+// doesn't change anyone's app ID.
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  authSubject: varchar("auth_subject").unique(),
   email: varchar("email").unique(),
   firstName: varchar("first_name"),
   lastName: varchar("last_name"),
