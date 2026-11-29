@@ -163,3 +163,34 @@ export function useRelistListing() {
     },
   });
 }
+
+export function useEditListing() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: async (input: { id: number; title: string; description: string; address: string }) => {
+      const { id, ...body } = input;
+      const res = await fetch(`/api/listings/${id}/details`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.message || "Failed to save changes");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.listings.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.listings.get.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/my-listings"] });
+      toast({ title: "Listing updated", description: "Your changes are live." });
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+}
