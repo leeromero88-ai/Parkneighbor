@@ -72,7 +72,7 @@ export function CreateListingForm() {
         throw new Error(json.message || "Failed to upload image");
       }
 
-      const { url, headers, imageUrl } = await presignRes.json();
+      const { url, headers, imageUrl, check } = await presignRes.json();
 
       // 2. Upload the file straight to S3.
       const uploadRes = await fetch(url, { method: "PUT", headers, body: file });
@@ -84,7 +84,7 @@ export function CreateListingForm() {
         const detail = body.match(/<Message>([^<]+)<\/Message>/)?.[1];
         throw new Error(
           code
-            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""})`
+            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""}) CHECK ${check ?? ""}`
             : `Failed to upload image (HTTP ${uploadRes.status})`,
         );
       }

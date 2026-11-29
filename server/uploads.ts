@@ -21,7 +21,17 @@ export const ALLOWED_IMAGE_TYPES = Object.keys(EXTENSIONS);
 
 let s3: S3Client | undefined;
 function getS3(): S3Client {
-  if (!s3) s3 = new S3Client({ region: getConfig().S3_REGION });
+  if (!s3) {
+    // Use the app's own AWS keys when set (trimmed: a stray space or newline
+    // pasted into the host's settings breaks the signature). Without them
+    // (for example an AWS role), the SDK's default credentials apply.
+    const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim();
+    const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim();
+    s3 = new S3Client({
+      region: getConfig().S3_REGION.trim(),
+      ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
+    });
+  }
   return s3;
 }
 
@@ -34,6 +44,7 @@ export type PresignedUpload = {
   url: string;
   headers: Record<string, string>;
   imageUrl: string;
+  check?: string;
 };
 
 export async function createListingImageUpload(
@@ -55,7 +66,15 @@ export async function createListingImageUpload(
     { expiresIn: UPLOAD_URL_TTL_SECONDS },
   );
 
-  return { url, headers: { "Content-Type": contentType }, imageUrl: `${S3_PUBLIC_BASE_URL}/${key}` };
+  // TEMPORARY diagnostic: shape of the credentials only, never their values.
+  const rawId = process.env.AWS_ACCESS_KEY_ID ?? "";
+  const rawSecret = process.env.AWS_SECRET_ACCESS_KEY ?? "";
+  const check =
+    `akidLen=${rawId.length} akidTrimLen=${rawId.trim().length} akidFormatOk=${/^[A-Z0-9]{16,128}$/.test(rawId.trim())} ` +
+    `secretLen=${rawSecret.length} secretTrimLen=${rawSecret.trim().length} region=${JSON.stringify(getConfig().S3_REGION)} ` +
+    `hasSessionToken=${Boolean(process.env.AWS_SESSION_TOKEN)}`;
+
+  return { url, headers: { "Content-Type": contentType }, imageUrl: `${S3_PUBLIC_BASE_URL}/${key}`, check };
 }
 
 // Returns the S3 key if `imageUrl` is a photo this user uploaded, else null.
