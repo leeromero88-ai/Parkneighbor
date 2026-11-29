@@ -4,11 +4,9 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 
 **Live demo:** https://parkneighbor.vercel.app (Stripe test mode: use card `4242 4242 4242 4242`, any future date, any CVC)
 
-<!-- Add screenshots to docs/screenshots/ and uncomment:
 ![Find parking](docs/screenshots/find-parking.png)
 ![Listing details](docs/screenshots/listing-details.png)
 ![Booking confirmed](docs/screenshots/booking-confirmed.png)
--->
 
 ## What it does
 
