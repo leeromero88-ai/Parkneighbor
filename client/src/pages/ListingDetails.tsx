@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
 import { format } from "date-fns";
+import { ListingMap } from "@/components/ListingMap";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
@@ -83,6 +84,10 @@ export default function ListingDetails() {
                 </div>
               </CardContent>
             </Card>
+
+            {listing.latitude && listing.longitude && (
+              <ListingMap latitude={listing.latitude} longitude={listing.longitude} title={listing.title} />
+            )}
 
             <div className="flex items-center gap-4">
               <Avatar className="h-12 w-12 ring-2 ring-background shadow-md">

@@ -12,6 +12,7 @@ import { insertListingSchema, checkoutRequestSchema } from "@shared/schema";
 import { getStripe, getStripePublishableKey } from "./stripeClient";
 import { confirmPaidCheckoutSession } from "./bookingConfirmation";
 import { getConfig } from "./config";
+import { geocodeAddress } from "./geocode";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_BYTES,
@@ -52,6 +53,15 @@ export async function registerRoutes(app: Express): Promise<void> {
     if (!listing || listing.archivedAt) {
       return res.status(404).json({ message: "Listing not found" });
     }
+    // Listings created before maps existed get their coordinates the first
+    // time someone opens them.
+    if (!listing.latitude || !listing.longitude) {
+      const coords = await geocodeAddress(listing.address);
+      if (coords) {
+        await storage.setListingCoordinates(listing.id, coords.latitude, coords.longitude);
+        return res.json({ ...listing, ...coords });
+      }
+    }
     res.json(listing);
   });
 
@@ -66,7 +76,14 @@ export async function registerRoutes(app: Express): Promise<void> {
       if (input.imageUrl && !isOwnedImageUrl(input.imageUrl, userId)) {
         return res.status(400).json({ message: "Invalid image", field: "imageUrl" });
       }
-      const listing = await storage.createListing({ ...input, imageUrl: input.imageUrl || null, userId });
+      const coords = await geocodeAddress(input.address);
+      const listing = await storage.createListing({
+        ...input,
+        imageUrl: input.imageUrl || null,
+        latitude: coords?.latitude ?? null,
+        longitude: coords?.longitude ?? null,
+        userId,
+      });
       res.status(201).json(listing);
     } catch (err) {
       if (err instanceof z.ZodError) {
