@@ -2,7 +2,7 @@ import { useRoute, Link } from "wouter";
 import { useListing } from "@/hooks/use-listings";
 import { useCheckout } from "@/hooks/use-bookings";
 import { useAuth } from "@/hooks/use-auth";
-import { Loader2, MapPin, Check, Shield, User, Info } from "lucide-react";
+import { Loader2, MapPin, Check, Shield, User, Info, Bike } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
@@ -52,6 +52,19 @@ export default function ListingDetails() {
                   {listing.description}
                 </p>
                 
+                {listing.offersTransport && (
+                  <div className="mt-8 flex items-start gap-3 p-4 rounded-xl border border-primary/20 bg-primary/5" data-testid="section-transport">
+                    <Bike className="h-6 w-6 text-primary shrink-0" />
+                    <div>
+                      <h4 className="font-semibold">Pedicab rides to the stadium</h4>
+                      <p className="text-sm text-muted-foreground">
+                        Seats up to {listing.transportSeats} people
+                        {listing.transportPrice ? ` · $${(listing.transportPrice / 100).toFixed(2)} per ride` : ""}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex items-start gap-3 p-4 rounded-xl bg-muted/30">
                     <Shield className="h-6 w-6 text-accent shrink-0" />
@@ -91,7 +104,7 @@ export default function ListingDetails() {
                     <span className="text-3xl font-bold text-primary font-display">
                       ${(listing.price / 100).toFixed(2)}
                     </span>
-                    <span className="text-muted-foreground font-medium">per game</span>
+                    <span className="text-muted-foreground font-medium">{listing.offersParking ? "per game" : "per ride"}</span>
                   </div>
                 </div>
                 
@@ -112,7 +125,11 @@ export default function ListingDetails() {
                     </div>
                   </div>
 
-                  {isAuthenticated ? (
+                  {!listing.offersParking ? (
+                    <p className="text-sm text-center text-muted-foreground" data-testid="text-transport-only">
+                      This host offers transport only. Booking rides is coming soon.
+                    </p>
+                  ) : isAuthenticated ? (
                     <BookingDialog listing={listing} />
                   ) : (
                     <Button 
@@ -123,9 +140,11 @@ export default function ListingDetails() {
                     </Button>
                   )}
                   
-                  <p className="text-xs text-center text-muted-foreground">
-                    You won't be charged until you confirm.
-                  </p>
+                  {listing.offersParking && (
+                    <p className="text-xs text-center text-muted-foreground">
+                      You won't be charged until you confirm.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             </div>

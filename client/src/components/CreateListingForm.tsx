@@ -1,24 +1,35 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertListingSchema } from "@shared/schema";
+import { insertListingBaseSchema, refineListingServices } from "@shared/schema";
 import { z } from "zod";
 import { useCreateListing } from "@/hooks/use-listings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { format, startOfDay, endOfDay } from "date-fns";
-import { CalendarIcon, Loader2, Upload, X, ImageIcon } from "lucide-react";
+import { CalendarIcon, Loader2, X, ImageIcon, Car, Bike } from "lucide-react";
 import { useLocation } from "wouter";
 import { useState, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 
-const formSchema = insertListingSchema.extend({
-  price: z.coerce.number().min(1, "Price must be at least $0.01"),
-});
+// Prices are typed in dollars here and converted to cents on submit.
+const formSchema = insertListingBaseSchema
+  .extend({
+    price: z.coerce.number().min(0),
+    transportSeats: z.coerce.number().int().min(1, "Seats must be at least 1").max(20, "Seats can't be more than 20").nullish(),
+    transportPrice: z.coerce.number().min(0.01, "Ride price must be at least $0.01").nullish(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.offersParking && data.price < 0.01) {
+      ctx.addIssue({ code: "custom", path: ["price"], message: "Price must be at least $0.01" });
+    }
+    refineListingServices(data, ctx);
+  });
 
 type FormValues = z.infer<typeof formSchema>;
 
@@ -42,10 +53,17 @@ export function CreateListingForm() {
       address: "",
       imageUrl: "",
       price: 0,
+      offersParking: true,
+      offersTransport: false,
+      transportSeats: undefined,
+      transportPrice: undefined,
       availableFrom: new Date(),
       availableTo: new Date(Date.now() + 86400000),
     },
   });
+
+  const offersParking = form.watch("offersParking");
+  const offersTransport = form.watch("offersTransport");
 
   const handleImageUpload = async (file: File) => {
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
@@ -109,11 +127,17 @@ export function CreateListingForm() {
       toast({ title: "Invalid dates", description: "'Available To' must be on or after 'Available From'", variant: "destructive" });
       return;
     }
+    const transportPriceCents = data.offersTransport && data.transportPrice
+      ? Math.round(data.transportPrice * 100)
+      : null;
     const apiData = {
       ...data,
       availableFrom: startOfDay(data.availableFrom),
       availableTo: endOfDay(data.availableTo),
-      price: Math.round(data.price * 100), 
+      // A transport-only listing has no parking price; the ride price stands in.
+      price: data.offersParking ? Math.round(data.price * 100) : (transportPriceCents ?? 0),
+      transportSeats: data.offersTransport ? data.transportSeats : null,
+      transportPrice: transportPriceCents,
     };
     
     mutate(apiData, {
@@ -126,6 +150,71 @@ export function CreateListingForm() {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <div className="space-y-3">
+          <FormLabel>What do you offer?</FormLabel>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField
+              control={form.control}
+              name="offersParking"
+              render={({ field }) => (
+                <label className="flex items-start gap-3 rounded-lg border p-4 cursor-pointer hover:bg-muted/30">
+                  <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} data-testid="checkbox-offers-parking" />
+                  <div>
+                    <div className="flex items-center gap-2 font-medium"><Car className="h-4 w-4" /> Parking</div>
+                    <p className="text-xs text-muted-foreground">Rent your driveway or lot.</p>
+                  </div>
+                </label>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="offersTransport"
+              render={({ field }) => (
+                <label className="flex items-start gap-3 rounded-lg border p-4 cursor-pointer hover:bg-muted/30">
+                  <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} data-testid="checkbox-offers-transport" />
+                  <div>
+                    <div className="flex items-center gap-2 font-medium"><Bike className="h-4 w-4" /> Transport</div>
+                    <p className="text-xs text-muted-foreground">Pedicab rides to the stadium.</p>
+                  </div>
+                </label>
+              )}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">Offer one or both.</p>
+          <FormMessage>{form.formState.errors.offersParking?.message}</FormMessage>
+        </div>
+
+        {offersTransport && (
+          <div className="grid gap-6 md:grid-cols-2 rounded-lg border bg-muted/20 p-4">
+            <FormField
+              control={form.control}
+              name="transportSeats"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Seats per ride</FormLabel>
+                  <FormControl>
+                    <Input type="number" min={1} max={20} placeholder="4" {...field} value={field.value ?? ""} data-testid="input-transport-seats" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="transportPrice"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Price per ride ($)</FormLabel>
+                  <FormControl>
+                    <Input type="number" step="0.01" placeholder="10.00" {...field} value={field.value ?? ""} data-testid="input-transport-price" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+        )}
+
         <div className="grid gap-6 md:grid-cols-2">
           <FormField
             control={form.control}
@@ -141,19 +230,21 @@ export function CreateListingForm() {
             )}
           />
 
-          <FormField
-            control={form.control}
-            name="price"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Price ($)</FormLabel>
-                <FormControl>
-                  <Input type="number" step="0.01" placeholder="25.00" {...field} data-testid="input-listing-price" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {offersParking && (
+            <FormField
+              control={form.control}
+              name="price"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Parking price ($)</FormLabel>
+                  <FormControl>
+                    <Input type="number" step="0.01" placeholder="25.00" {...field} data-testid="input-listing-price" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
         </div>
 
         <FormField

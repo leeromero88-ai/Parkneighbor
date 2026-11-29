@@ -21,6 +21,12 @@ export const listings = pgTable("listings", {
   availableFrom: timestamp("available_from").notNull(),
   availableTo: timestamp("available_to").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
+  // Services the host offers. Existing listings are parking-only.
+  offersParking: boolean("offers_parking").notNull().default(true),
+  // Pedicab / multi-seat bike ride between the spot and the stadium.
+  offersTransport: boolean("offers_transport").notNull().default(false),
+  transportSeats: integer("transport_seats"),
+  transportPrice: integer("transport_price"), // Price per ride in cents
   // Set when a host removes a listing that has bookings: it is hidden from the
   // site but kept so booking and payment history stays intact.
   archivedAt: timestamp("archived_at"),
@@ -45,7 +51,7 @@ export const bookings = pgTable("bookings", {
 
 // === BASE SCHEMAS ===
 
-export const insertListingSchema = createInsertSchema(listings).omit({ 
+export const insertListingBaseSchema = createInsertSchema(listings).omit({ 
   id: true, 
   userId: true, 
   createdAt: true,
@@ -54,7 +60,31 @@ export const insertListingSchema = createInsertSchema(listings).omit({
     price: z.coerce.number().min(1, "Price must be at least 1 cent"),
     availableFrom: z.coerce.date(),
     availableTo: z.coerce.date(),
+    offersParking: z.boolean().default(true),
+    offersTransport: z.boolean().default(false),
+    transportSeats: z.coerce.number().int().min(1, "Seats must be at least 1").max(20, "Seats can't be more than 20").nullish(),
+    transportPrice: z.coerce.number().int().min(1, "Ride price must be at least 1 cent").nullish(),
 });
+
+// A listing must offer at least one service, and transport needs seats and a price.
+export function refineListingServices(
+  data: { offersParking?: boolean; offersTransport?: boolean; transportSeats?: number | null; transportPrice?: number | null },
+  ctx: z.RefinementCtx,
+) {
+  if (!data.offersParking && !data.offersTransport) {
+    ctx.addIssue({ code: "custom", path: ["offersParking"], message: "Choose at least one service: parking or transport" });
+  }
+  if (data.offersTransport) {
+    if (!data.transportSeats) {
+      ctx.addIssue({ code: "custom", path: ["transportSeats"], message: "Enter how many seats your vehicle has" });
+    }
+    if (!data.transportPrice) {
+      ctx.addIssue({ code: "custom", path: ["transportPrice"], message: "Enter a price per ride" });
+    }
+  }
+}
+
+export const insertListingSchema = insertListingBaseSchema.superRefine(refineListingServices);
 
 export const insertBookingSchema = createInsertSchema(bookings).omit({
   id: true,
