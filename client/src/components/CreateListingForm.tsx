@@ -81,7 +81,13 @@ export function CreateListingForm() {
 
       const uploadRes = await fetch(url, { method: "POST", body: formData });
       if (!uploadRes.ok) {
-        throw new Error("Failed to upload image");
+        // S3 answers with XML like <Code>AccessDenied</Code>; show the code
+        // so a failed upload says why.
+        const body = await uploadRes.text().catch(() => "");
+        const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1];
+        throw new Error(
+          code ? `Failed to upload image (${code})` : `Failed to upload image (HTTP ${uploadRes.status})`,
+        );
       }
 
       form.setValue("imageUrl", imageUrl);
