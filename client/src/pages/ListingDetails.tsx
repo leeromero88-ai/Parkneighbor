@@ -86,7 +86,12 @@ export default function ListingDetails() {
             </Card>
 
             {listing.latitude && listing.longitude && (
-              <ListingMap latitude={listing.latitude} longitude={listing.longitude} title={listing.title} />
+              <ListingMap
+                latitude={listing.latitude}
+                longitude={listing.longitude}
+                title={listing.title}
+                transport={listing.offersTransport ? { seats: listing.transportSeats, priceCents: listing.transportPrice } : null}
+              />
             )}
 
             <div className="flex items-center gap-4">
