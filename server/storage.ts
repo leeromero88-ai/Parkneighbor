@@ -72,6 +72,7 @@ export interface IStorage {
   getListings(): Promise<Listing[]>;
   getListingsByUser(userId: string): Promise<Listing[]>;
   getListing(id: number): Promise<Listing | undefined>;
+  setListingCoordinates(id: number, latitude: string, longitude: string): Promise<void>;
   createListing(listing: InsertListing & { userId: string }): Promise<Listing>;
   deleteListing(id: number, userId: string): Promise<boolean>;
   archiveListing(id: number, userId: string): Promise<boolean>;
@@ -111,6 +112,10 @@ export class DatabaseStorage implements IStorage {
   async createListing(insertListing: InsertListing & { userId: string }): Promise<Listing> {
     const [listing] = await db.insert(listings).values(insertListing).returning();
     return listing;
+  }
+
+  async setListingCoordinates(id: number, latitude: string, longitude: string): Promise<void> {
+    await db.update(listings).set({ latitude, longitude }).where(eq(listings.id, id));
   }
 
   async deleteListing(id: number, userId: string): Promise<boolean> {
