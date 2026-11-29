@@ -128,6 +128,14 @@ export default function ListingDetails() {
                       <span className="text-muted-foreground">Until</span>
                       <span className="font-medium">{format(new Date(listing.availableTo), "h:mm a")}</span>
                     </div>
+                    {listing.offersParking && listing.spaces > 1 && (
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-muted-foreground">Spaces</span>
+                        <span className="font-medium" data-testid="text-spots-left">
+                          {listing.spotsLeft} of {listing.spaces} left
+                        </span>
+                      </div>
+                    )}
                     <div className="h-px bg-border my-4" />
                     <div className="flex items-center justify-between font-bold text-lg">
                       <span>Price</span>
@@ -139,6 +147,10 @@ export default function ListingDetails() {
                     <p className="text-sm text-center text-muted-foreground" data-testid="text-transport-only">
                       This host offers transport only. Booking rides is coming soon.
                     </p>
+                  ) : listing.spotsLeft === 0 ? (
+                    <Button className="w-full text-lg h-12" disabled data-testid="button-sold-out">
+                      Sold out
+                    </Button>
                   ) : isAuthenticated ? (
                     <BookingDialog listing={listing} />
                   ) : (
