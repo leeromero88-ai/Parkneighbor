@@ -77,6 +77,11 @@ export interface IStorage {
   deleteListing(id: number, userId: string): Promise<boolean>;
   archiveListing(id: number, userId: string): Promise<boolean>;
   updateListingDates(id: number, userId: string, availableFrom: Date, availableTo: Date): Promise<Listing | undefined>;
+  updateListingDetails(
+    id: number,
+    userId: string,
+    details: { title: string; description: string; address: string; latitude: string | null; longitude: string | null },
+  ): Promise<Listing | undefined>;
   hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean>;
   
   // Bookings
@@ -134,6 +139,18 @@ export class DatabaseStorage implements IStorage {
   async updateListingDates(id: number, userId: string, availableFrom: Date, availableTo: Date): Promise<Listing | undefined> {
     const [listing] = await db.update(listings)
       .set({ availableFrom, availableTo })
+      .where(and(eq(listings.id, id), eq(listings.userId, userId), isNull(listings.archivedAt)))
+      .returning();
+    return listing;
+  }
+
+  async updateListingDetails(
+    id: number,
+    userId: string,
+    details: { title: string; description: string; address: string; latitude: string | null; longitude: string | null },
+  ): Promise<Listing | undefined> {
+    const [listing] = await db.update(listings)
+      .set(details)
       .where(and(eq(listings.id, id), eq(listings.userId, userId), isNull(listings.archivedAt)))
       .returning();
     return listing;

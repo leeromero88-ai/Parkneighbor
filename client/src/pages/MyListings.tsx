@@ -1,11 +1,12 @@
-import { useMyListings, useDeleteListing, useRelistListing } from "@/hooks/use-listings";
+import { useMyListings, useDeleteListing, useRelistListing, useEditListing } from "@/hooks/use-listings";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, MapPin, PlusCircle, Trash2, DollarSign, Calendar, RefreshCw } from "lucide-react";
+import { Loader2, MapPin, PlusCircle, Trash2, DollarSign, Calendar, RefreshCw, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Link, useLocation } from "wouter";
 import { format, startOfDay, endOfDay } from "date-fns";
 import { useState } from "react";
@@ -21,6 +22,11 @@ export default function MyListings() {
   const [relistId, setRelistId] = useState<number | null>(null);
   const [relistFrom, setRelistFrom] = useState("");
   const [relistTo, setRelistTo] = useState("");
+  const editMutation = useEditListing();
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editAddress, setEditAddress] = useState("");
 
   if (authLoading || isLoading) {
     return (
@@ -57,6 +63,21 @@ export default function MyListings() {
     setRelistFrom(today);
     setRelistTo(today);
     setRelistId(id);
+  };
+
+  const openEdit = (listing: { id: number; title: string; description: string; address: string }) => {
+    setEditTitle(listing.title);
+    setEditDescription(listing.description);
+    setEditAddress(listing.address);
+    setEditId(listing.id);
+  };
+
+  const handleEdit = () => {
+    if (editId === null) return;
+    editMutation.mutate(
+      { id: editId, title: editTitle, description: editDescription, address: editAddress },
+      { onSuccess: () => setEditId(null) },
+    );
   };
 
   const handleRelist = () => {
@@ -139,6 +160,14 @@ export default function MyListings() {
                         <Button
                           variant="outline"
                           size="sm"
+                          onClick={() => openEdit(listing)}
+                          data-testid={`button-edit-listing-${listing.id}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
                           onClick={() => openRelist(listing.id)}
                           data-testid={`button-relist-listing-${listing.id}`}
                         >
@@ -162,6 +191,41 @@ export default function MyListings() {
           </div>
         )}
       </div>
+
+      <Dialog open={editId !== null} onOpenChange={(open) => !open && setEditId(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit listing</DialogTitle>
+            <DialogDescription>
+              Update the title, description or address. Photo, price and dates stay the same.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-title">Title</Label>
+              <Input id="edit-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} data-testid="input-edit-title" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-address">Address</Label>
+              <Input id="edit-address" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} data-testid="input-edit-address" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-description">Description</Label>
+              <Textarea id="edit-description" className="min-h-[100px]" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} data-testid="input-edit-description" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditId(null)}>Cancel</Button>
+            <Button
+              onClick={handleEdit}
+              disabled={editMutation.isPending || !editTitle.trim() || !editAddress.trim() || !editDescription.trim()}
+              data-testid="button-save-edit"
+            >
+              {editMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={relistId !== null} onOpenChange={(open) => !open && setRelistId(null)}>
         <DialogContent className="sm:max-w-md">

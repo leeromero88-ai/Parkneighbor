@@ -200,6 +200,45 @@ export async function registerRoutes(app: Express): Promise<void> {
     res.json(updated);
   });
 
+  // Edit a listing's text details. Owner only. Photo, price and dates are not touched.
+  app.patch('/api/listings/:id/details', async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    if (isNaN(id)) {
+      return res.status(400).json({ message: "Invalid listing ID" });
+    }
+    const parsed = z.object({
+      title: z.string().trim().min(1, "Title is required").max(120, "Title is too long"),
+      description: z.string().trim().min(1, "Description is required").max(2000, "Description is too long"),
+      address: z.string().trim().min(1, "Address is required").max(200, "Address is too long"),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0].message });
+    }
+    const { title, description, address } = parsed.data;
+
+    const listing = await storage.getListing(id);
+    if (!listing || listing.archivedAt || listing.userId !== userId) {
+      return res.status(404).json({ message: "Listing not found or you don't own it" });
+    }
+
+    // A new address needs new map coordinates. If lookup fails they are left
+    // empty and filled in the next time someone opens the listing.
+    let latitude = listing.latitude;
+    let longitude = listing.longitude;
+    if (address !== listing.address) {
+      const coords = await geocodeAddress(address);
+      latitude = coords?.latitude ?? null;
+      longitude = coords?.longitude ?? null;
+    }
+
+    const updated = await storage.updateListingDetails(id, userId, { title, description, address, latitude, longitude });
+    res.json(updated);
+  });
+
   // === Bookings Routes ===
 
   app.get(api.bookings.list.path, async (req, res) => {
