@@ -361,6 +361,9 @@ export async function registerRoutes(app: Express): Promise<void> {
       if (!listing || listing.archivedAt) {
         return res.status(404).json({ message: "Listing not found" });
       }
+      if (!listing.offersParking) {
+        return res.status(400).json({ message: "Booking transport-only listings isn't available yet." });
+      }
 
       if (startTime < listing.availableFrom || endTime > listing.availableTo) {
         return res.status(400).json({ message: "Requested time is outside this listing's availability" });
