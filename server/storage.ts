@@ -1,12 +1,12 @@
 import { db } from "./db";
 import { 
   listings, bookings, events, users,
-  type Listing, type ListingWithSpots, type InsertListing, 
+  type Listing, type ListingWithSpots, type ListingEvent, type InsertListing, 
   type Booking, type InsertBooking, type StadiumEvent, 
   type BookingWithListing
 } from "@shared/schema";
 import type { User } from "@shared/models/auth";
-import { eq, desc, and, or, lt, gt, ne, isNull, sql, count, getTableColumns, type SQL } from "drizzle-orm";
+import { eq, desc, and, or, lt, gt, gte, lte, ne, isNull, sql, count, getTableColumns, type SQL } from "drizzle-orm";
 
 export const TRANSACTION_FEE_CENTS = 400;
 
@@ -57,20 +57,34 @@ const isFreshPending: SQL = and(
 // Anything that blocks a new checkout: confirmed bookings and live holds.
 const blocksSlot: SQL = or(eq(bookings.status, "confirmed"), isFreshPending)!;
 
-// Spaces still free on a listing right now: its capacity minus the bookings
-// (confirmed or live holds) overlapping its window. Computed in SQL so the
-// list and detail pages share one definition.
-// Columns are written out with the table name on purpose: Drizzle drops the
-// table prefix in single-table selects, and inside the subquery a bare "id"
-// would then mean bookings.id instead of listings.id.
-const spotsLeftSql = sql<number>`greatest("listings"."spaces" - (
-  select count(*) from bookings b
-  where b.listing_id = "listings"."id"
-    and b.start_time < "listings"."available_to"
-    and b.end_time > "listings"."available_from"
-    and (b.status = 'confirmed' or (b.status = 'pending' and b.created_at > now() - ${PENDING_HOLD_SQL}))
+// Bookings that block a slot: confirmed ones and live checkout holds.
+const BLOCKING_SQL = sql`(b.status = 'confirmed' or (b.status = 'pending' and b.created_at > now() - ${PENDING_HOLD_SQL}))`;
+
+// Across the events inside a listing's dates, the most spaces free at any one
+// of them. Columns are written out with the table name on purpose: Drizzle drops
+// the table prefix in single-table selects, and inside a subquery a bare "id"
+// would then mean another table's id.
+const spotsLeftSql = sql<number>`coalesce((
+  select max(greatest("listings"."spaces" - (
+    select count(*) from bookings b
+    where b.listing_id = "listings"."id"
+      and b.start_time < e.window_end
+      and b.end_time > e.window_start
+      and ${BLOCKING_SQL}
+  ), 0))
+  from events e
+  where e.window_start >= "listings"."available_from"
+    and e.window_end <= "listings"."available_to"
+    and e.window_end > now()
 ), 0)::int`;
-const listingWithSpots = { ...getTableColumns(listings), spotsLeft: spotsLeftSql };
+
+const upcomingEventsSql = sql<number>`(
+  select count(*) from events e
+  where e.window_start >= "listings"."available_from"
+    and e.window_end <= "listings"."available_to"
+    and e.window_end > now()
+)::int`;
+const listingWithSpots = { ...getTableColumns(listings), spotsLeft: spotsLeftSql, upcomingEvents: upcomingEventsSql };
 
 // Lock the listing row so concurrent bookings for the same listing serialize.
 async function lockListing(tx: Tx, listingId: number): Promise<Listing | undefined> {
@@ -101,6 +115,8 @@ export interface IStorage {
   
   // Events
   getUpcomingEvents(): Promise<StadiumEvent[]>;
+  getEvent(id: number): Promise<StadiumEvent | undefined>;
+  getListingEvents(listingId: number): Promise<ListingEvent[]>;
 
   // Bookings
   getBookingsByUser(userId: string): Promise<BookingWithListing[]>;
@@ -180,6 +196,37 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(events).where(gt(events.windowEnd, new Date())).orderBy(events.windowStart);
   }
 
+  async getEvent(id: number): Promise<StadiumEvent | undefined> {
+    const [event] = await db.select().from(events).where(eq(events.id, id));
+    return event;
+  }
+
+  // The upcoming events inside a listing's dates, each with the spaces still
+  // free for that event.
+  async getListingEvents(listingId: number): Promise<ListingEvent[]> {
+    const [listing] = await db.select().from(listings).where(eq(listings.id, listingId));
+    if (!listing) return [];
+    const rows = await db
+      .select({
+        ...getTableColumns(events),
+        taken: sql<number>`(
+          select count(*) from bookings b
+          where b.listing_id = ${listingId}
+            and b.start_time < "events"."window_end"
+            and b.end_time > "events"."window_start"
+            and ${BLOCKING_SQL}
+        )::int`,
+      })
+      .from(events)
+      .where(and(
+        gte(events.windowStart, listing.availableFrom),
+        lte(events.windowEnd, listing.availableTo),
+        gt(events.windowEnd, new Date()),
+      ))
+      .orderBy(events.windowStart);
+    return rows.map(({ taken, ...event }) => ({ ...event, spotsLeft: Math.max(listing.spaces - taken, 0) }));
+  }
+
   async hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean> {
     const rows = await db.select({ id: bookings.id })
       .from(bookings)
@@ -191,33 +238,39 @@ export class DatabaseStorage implements IStorage {
   async getBookingsByUser(userId: string): Promise<BookingWithListing[]> {
     const results = await db.select({
       booking: bookings,
-      listing: listings
+      listing: listings,
+      event: events,
     })
     .from(bookings)
     .innerJoin(listings, eq(bookings.listingId, listings.id))
+    .leftJoin(events, eq(bookings.eventId, events.id))
     .where(and(eq(bookings.userId, userId), eq(bookings.status, "confirmed")))
     .orderBy(desc(bookings.createdAt));
 
     return results.map(row => ({
       ...row.booking,
-      listing: row.listing
+      listing: row.listing,
+      event: row.event,
     }));
   }
 
   async getBookingById(id: number, userId: string): Promise<BookingWithListing | undefined> {
     const results = await db.select({
       booking: bookings,
-      listing: listings
+      listing: listings,
+      event: events,
     })
     .from(bookings)
     .innerJoin(listings, eq(bookings.listingId, listings.id))
+    .leftJoin(events, eq(bookings.eventId, events.id))
     .where(and(eq(bookings.id, id), eq(bookings.userId, userId)));
 
     if (results.length === 0) return undefined;
     
     return {
       ...results[0].booking,
-      listing: results[0].listing
+      listing: results[0].listing,
+      event: results[0].event,
     };
   }
 
@@ -246,6 +299,7 @@ export class DatabaseStorage implements IStorage {
       const [booking] = await tx.insert(bookings).values({
         listingId: listing.id,
         userId: insertBooking.userId,
+        eventId: insertBooking.eventId ?? null,
         startTime: insertBooking.startTime,
         endTime: insertBooking.endTime,
         status: "pending",

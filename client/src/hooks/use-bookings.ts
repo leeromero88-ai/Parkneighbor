@@ -25,7 +25,7 @@ export function useCheckout() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (data: { listingId: number; startTime: string; endTime: string }) => {
+    mutationFn: async (data: { listingId: number; eventId: number }) => {
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -50,6 +50,7 @@ export function useCheckout() {
       // The spot may have just filled up: refresh the spaces-left display.
       queryClient.invalidateQueries({ queryKey: [api.listings.list.path] });
       queryClient.invalidateQueries({ queryKey: [api.listings.get.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/listings"] });
       toast({
         title: 'Checkout Failed',
         description: error.message,

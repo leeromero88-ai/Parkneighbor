@@ -68,6 +68,12 @@ function BookingCard({ booking }: { booking: any }) {
         </div>
 
         <div className="space-y-3 bg-muted/30 p-4 rounded-xl mb-4">
+          {booking.event && (
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Event</span>
+              <span className="font-medium text-right" data-testid={`text-booking-event-${booking.id}`}>{booking.event.name}</span>
+            </div>
+          )}
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Date</span>
             <span className="font-medium">{format(new Date(booking.startTime), "MMM d, yyyy")}</span>

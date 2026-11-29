@@ -28,11 +28,13 @@ export function ListingCard({ listing }: ListingCardProps) {
           <Badge className="bg-white/90 text-foreground hover:bg-white backdrop-blur-sm font-bold shadow-sm">
             ${(listing.price / 100).toFixed(2)} / game
           </Badge>
-          {listing.spotsLeft === 0 ? (
+          {listing.upcomingEvents === 0 ? (
+            <Badge variant="secondary" className="shadow-sm" data-testid={`badge-no-events-${listing.id}`}>No events yet</Badge>
+          ) : listing.spotsLeft === 0 ? (
             <Badge variant="destructive" className="shadow-sm" data-testid={`badge-sold-out-${listing.id}`}>Sold out</Badge>
           ) : listing.spaces > 1 ? (
             <Badge className="bg-white/90 text-foreground hover:bg-white shadow-sm" data-testid={`badge-spots-${listing.id}`}>
-              {listing.spotsLeft} of {listing.spaces} left
+              {listing.spaces} spaces
             </Badge>
           ) : null}
         </div>
