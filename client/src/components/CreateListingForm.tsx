@@ -90,7 +90,7 @@ export function CreateListingForm() {
         const detail = body.match(/<Message>([^<]+)<\/Message>/)?.[1];
         throw new Error(
           code
-            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""})`
+            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""}) DEBUG url=${url} fields=${Object.keys(fields).join(",")} file=${file.name}|${file.size}|${file.type}`
             : `Failed to upload image (HTTP ${uploadRes.status})`,
         );
       }
