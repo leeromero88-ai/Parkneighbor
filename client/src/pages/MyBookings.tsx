@@ -54,15 +54,15 @@ function BookingCard({ booking }: { booking: any }) {
   return (
     <Card className={`overflow-hidden border-l-4 ${isPast ? 'border-l-muted' : 'border-l-primary'} transition-all hover:shadow-lg`}>
       <CardContent className="p-6">
-        <div className="flex justify-between items-start mb-4">
-          <div>
+        <div className="flex justify-between items-start gap-3 mb-4">
+          <div className="min-w-0">
             <h3 className="font-bold text-lg line-clamp-1">{booking.listing.title}</h3>
             <div className="flex items-center text-muted-foreground text-sm mt-1">
               <MapPin className="h-3.5 w-3.5 mr-1" />
-              <span className="truncate max-w-[200px]">{booking.listing.address}</span>
+              <span className="truncate">{booking.listing.address}</span>
             </div>
           </div>
-          <Badge variant={isPast ? "secondary" : "default"}>
+          <Badge variant={isPast ? "secondary" : "default"} className="shrink-0">
             {isPast ? "Completed" : "Confirmed"}
           </Badge>
         </div>
