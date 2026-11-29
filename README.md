@@ -12,6 +12,9 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 
 - **Drivers** browse spots near the stadium, reserve one, and pay by card.
 - **Hosts** sign in with Google, list a spot with a photo, connect a bank account through Stripe Connect, and get paid when a driver books.
+- **Maps.** Every listing shows a map with the walking and biking route to the stadium, with distance and time, plus a link that opens Google Maps directions.
+- **Parking, transport, or both.** Hosts choose what they offer: parking, pedicab rides to the stadium (seats and price per ride), or both.
+- **Editing.** Hosts can edit a listing's title, description and address, and relist it for the next game. A removed listing that has bookings is archived, so payment history stays intact.
 - **No double bookings.** A slot is held while the driver checks out. Overlapping bookings are refused, and if two drivers somehow pay for the same slot, the later one is refunded automatically.
 
 ## Tech stack
@@ -23,6 +26,7 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 | Database | PostgreSQL on Neon, Drizzle ORM |
 | Auth | Google sign-in through OpenID Connect, server-side sessions |
 | Payments | Stripe Checkout, Stripe Connect (Express accounts, destination charges), webhooks |
+| Maps | Leaflet with OpenStreetMap tiles, routing from the public OpenStreetMap routing servers, addresses geocoded with Nominatim (no API keys) |
 | Storage | Amazon S3, photos uploaded straight from the browser with presigned URLs |
 | Hosting | Vercel (static client plus a serverless API), daily cron to prune sessions |
 | Security | helmet headers, rate limiting, schema validation on every request, secrets only in environment variables |
@@ -79,11 +83,17 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 
 - Prices are stored in cents. Dates are stored as timestamps.
 - Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.
+- Listing addresses are geocoded on the server when a listing is created or its address is edited. Older listings get their coordinates the first time they are opened.
+- Booking a pedicab ride is not available yet. Transport-only listings are shown but cannot be booked.
 - The domain is configured only in `APP_URL`.
 - The Stripe webhook listens for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`.
 
 ## Roadmap
 
+- Listings with several spaces, so one driveway can take multiple cars and show "sold out" when full
+- Book a pedicab ride as an add-on to a parking reservation
+- Pick a date and time when booking, and cancel with a refund
+- Stadium gate picker, so routes end at the right entrance
 - Custom domain (parkneighbor.app)
 - Move hosting to AWS (ECS Fargate, RDS, Cognito, CloudFront)
 - Host dashboard with earnings and payout history
