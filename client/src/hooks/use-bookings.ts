@@ -22,6 +22,7 @@ export function useBookings() {
 // Create checkout session for payment
 export function useCheckout() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (data: { listingId: number; startTime: string; endTime: string }) => {
@@ -46,6 +47,9 @@ export function useCheckout() {
       }
     },
     onError: (error) => {
+      // The spot may have just filled up: refresh the spaces-left display.
+      queryClient.invalidateQueries({ queryKey: [api.listings.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.listings.get.path] });
       toast({
         title: 'Checkout Failed',
         description: error.message,

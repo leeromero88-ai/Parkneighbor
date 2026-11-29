@@ -19,6 +19,9 @@ export function useListings(search?: string) {
       const data = await res.json();
       return api.listings.list.responses[200].parse(data);
     },
+    // Spaces left change with every booking, so always re-check on mount.
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 
@@ -48,6 +51,8 @@ export function useListing(id: number) {
       return api.listings.get.responses[200].parse(data);
     },
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 
