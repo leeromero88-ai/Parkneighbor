@@ -14,6 +14,7 @@ import { confirmPaidCheckoutSession } from "./bookingConfirmation";
 import { getConfig } from "./config";
 import {
   ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_BYTES,
   createListingImageUpload,
   deleteListingImage,
   isOwnedImageUrl,
@@ -24,6 +25,11 @@ const imageUploadRequestSchema = z.object({
   contentType: z.enum(ALLOWED_IMAGE_TYPES as [string, ...string[]], {
     errorMap: () => ({ message: "Only JPEG, PNG, WebP, and GIF images are allowed" }),
   }),
+  size: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_IMAGE_BYTES, { message: "Image must be under 5MB" }),
 });
 
 export async function registerRoutes(app: Express): Promise<void> {
@@ -73,8 +79,8 @@ export async function registerRoutes(app: Express): Promise<void> {
     }
   });
 
-  // Returns a short-lived presigned S3 POST. The browser uploads the photo
-  // straight to S3; S3 enforces the content type and the 5 MB limit.
+  // Returns a short-lived presigned S3 PUT. The browser uploads the photo
+  // straight to S3; the signature pins its content type and size (max 5 MB).
   app.post('/api/upload', async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized" });
@@ -84,7 +90,7 @@ export async function registerRoutes(app: Express): Promise<void> {
       return res.status(400).json({ message: parsed.error.errors[0].message });
     }
     try {
-      const upload = await createListingImageUpload(getUserId(req), parsed.data.contentType);
+      const upload = await createListingImageUpload(getUserId(req), parsed.data.contentType, parsed.data.size);
       res.json(upload);
     } catch (error) {
       console.error('Upload presign error:', error);

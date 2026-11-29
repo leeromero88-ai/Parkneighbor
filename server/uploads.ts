@@ -1,11 +1,12 @@
 import { randomUUID } from "crypto";
-import { S3Client, DeleteObjectCommand } from "@aws-sdk/client-s3";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
+import { S3Client, DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getConfig } from "./config";
 
-// Listing photos go straight from the browser to S3 using a presigned POST,
+// Listing photos go straight from the browser to S3 using a presigned PUT,
 // so they never pass through the server (Vercel caps request bodies at
-// 4.5 MB). S3 itself enforces the type and size limits in the policy below.
+// 4.5 MB). The signature pins the content type and exact size, so S3 rejects
+// anything else.
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const UPLOAD_URL_TTL_SECONDS = 5 * 60;
@@ -31,26 +32,30 @@ function userPrefix(userId: string): string {
 
 export type PresignedUpload = {
   url: string;
-  fields: Record<string, string>;
+  headers: Record<string, string>;
   imageUrl: string;
 };
 
-export async function createListingImageUpload(userId: string, contentType: string): Promise<PresignedUpload> {
+export async function createListingImageUpload(
+  userId: string,
+  contentType: string,
+  size: number,
+): Promise<PresignedUpload> {
   const { S3_BUCKET, S3_PUBLIC_BASE_URL } = getConfig();
   const key = `${userPrefix(userId)}${randomUUID()}.${EXTENSIONS[contentType]}`;
 
-  const { url, fields } = await createPresignedPost(getS3(), {
-    Bucket: S3_BUCKET,
-    Key: key,
-    Conditions: [
-      ["content-length-range", 1, MAX_IMAGE_BYTES],
-      ["eq", "$Content-Type", contentType],
-    ],
-    Fields: { "Content-Type": contentType },
-    Expires: UPLOAD_URL_TTL_SECONDS,
-  });
+  const url = await getSignedUrl(
+    getS3(),
+    new PutObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: key,
+      ContentType: contentType,
+      ContentLength: size,
+    }),
+    { expiresIn: UPLOAD_URL_TTL_SECONDS },
+  );
 
-  return { url, fields, imageUrl: `${S3_PUBLIC_BASE_URL}/${key}` };
+  return { url, headers: { "Content-Type": contentType }, imageUrl: `${S3_PUBLIC_BASE_URL}/${key}` };
 }
 
 // Returns the S3 key if `imageUrl` is a photo this user uploaded, else null.

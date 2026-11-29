@@ -63,7 +63,7 @@ export function CreateListingForm() {
       const presignRes = await fetch("/api/upload", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contentType: file.type }),
+        body: JSON.stringify({ contentType: file.type, size: file.size }),
         credentials: "include",
       });
 
@@ -72,16 +72,10 @@ export function CreateListingForm() {
         throw new Error(json.message || "Failed to upload image");
       }
 
-      const { url, fields, imageUrl } = await presignRes.json();
+      const { url, headers, imageUrl } = await presignRes.json();
 
-      // 2. Upload the file straight to S3. "file" must be the last field.
-      const formData = new FormData();
-      Object.entries(fields as Record<string, string>).forEach(([key, value]) => formData.append(key, value));
-      // Give the part an explicit filename: S3 only treats a form part as the
-      // upload when it carries one.
-      formData.append("file", file, file.name || "photo");
-
-      const uploadRes = await fetch(url, { method: "POST", body: formData });
+      // 2. Upload the file straight to S3.
+      const uploadRes = await fetch(url, { method: "PUT", headers, body: file });
       if (!uploadRes.ok) {
         // S3 answers with XML like <Code>AccessDenied</Code>; show the code
         // so a failed upload says why.
@@ -90,7 +84,7 @@ export function CreateListingForm() {
         const detail = body.match(/<Message>([^<]+)<\/Message>/)?.[1];
         throw new Error(
           code
-            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""}) DEBUG url=${url} fields=${Object.keys(fields).join(",")} file=${file.name}|${file.size}|${file.type}`
+            ? `Failed to upload image (${code}${detail ? `: ${detail}` : ""})`
             : `Failed to upload image (HTTP ${uploadRes.status})`,
         );
       }
