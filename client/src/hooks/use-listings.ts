@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl, type ListingInput } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 import { z } from "zod";
-import type { Listing } from "@shared/schema";
+import type { Listing, ListingEvent } from "@shared/schema";
 
 export function useListings(search?: string) {
   return useQuery({
@@ -51,6 +51,21 @@ export function useListing(id: number) {
       return api.listings.get.responses[200].parse(data);
     },
     enabled: !!id,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+}
+
+// Upcoming events inside a listing's dates, each with the spaces still free.
+export function useListingEvents(listingId: number) {
+  return useQuery<ListingEvent[]>({
+    queryKey: ["/api/listings", listingId, "events"],
+    queryFn: async () => {
+      const res = await fetch(`/api/listings/${listingId}/events`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch events");
+      return res.json();
+    },
+    enabled: !!listingId,
     staleTime: 0,
     refetchOnMount: "always",
   });

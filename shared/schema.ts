@@ -49,6 +49,8 @@ export const bookings = pgTable("bookings", {
   id: serial("id").primaryKey(),
   listingId: integer("listing_id").notNull().references(() => listings.id),
   userId: varchar("user_id").notNull().references(() => users.id), // Driver
+  // The stadium event this booking is for (null on bookings made before events).
+  eventId: integer("event_id").references(() => events.id),
   startTime: timestamp("start_time").notNull(),
   endTime: timestamp("end_time").notNull(),
   // "pending" = slot held while the driver is in Stripe Checkout; only a paid
@@ -115,24 +117,26 @@ export const insertBookingSchema = createInsertSchema(bookings).omit({
 // Input for POST /api/checkout
 export const checkoutRequestSchema = z.object({
   listingId: z.coerce.number().int().positive(),
-  startTime: z.coerce.date(),
-  endTime: z.coerce.date(),
+  eventId: z.coerce.number().int().positive(),
 });
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
 
 // === EXPLICIT API CONTRACT TYPES ===
 
 export type Listing = typeof listings.$inferSelect;
-// Listing plus how many of its spaces are still free right now.
-export type ListingWithSpots = Listing & { spotsLeft: number };
+// Listing plus availability across its upcoming events: the most spaces free
+// at any one event, and how many events fall inside the listing's dates.
+export type ListingWithSpots = Listing & { spotsLeft: number; upcomingEvents: number };
 export type InsertListing = z.infer<typeof insertListingSchema>;
 export type CreateListingRequest = InsertListing;
 
 export type StadiumEvent = typeof events.$inferSelect;
+// An event as one listing sees it: with the spaces still free for that event.
+export type ListingEvent = StadiumEvent & { spotsLeft: number };
 export type Booking = typeof bookings.$inferSelect;
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
 export type CreateBookingRequest = InsertBooking;
 
 // Extended types for frontend display
-export type BookingWithListing = Booking & { listing: Listing };
+export type BookingWithListing = Booking & { listing: Listing; event: StadiumEvent | null };
 export type ListingWithHost = Listing & { host: typeof users.$inferSelect };

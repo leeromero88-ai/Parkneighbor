@@ -116,6 +116,12 @@ export async function registerRoutes(app: Express): Promise<void> {
   });
 
   // Get current user's listings
+  app.get('/api/listings/:id/events', async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid listing id" });
+    res.json(await storage.getListingEvents(id));
+  });
+
   app.get('/api/events', async (_req, res) => {
     res.json(await storage.getUpcomingEvents());
   });
@@ -406,11 +412,15 @@ export async function registerRoutes(app: Express): Promise<void> {
       const issue = parsed.error.errors[0];
       return res.status(400).json({ message: issue.message, field: issue.path.join('.') });
     }
-    const { listingId, startTime, endTime } = parsed.data;
+    const { listingId, eventId } = parsed.data;
 
-    if (endTime <= startTime) {
-      return res.status(400).json({ message: "End time must be after start time" });
+    const event = await storage.getEvent(eventId);
+    if (!event) {
+      return res.status(404).json({ message: "Event not found" });
     }
+    // The booking covers the event's parking window, set by the server.
+    const startTime = event.windowStart;
+    const endTime = event.windowEnd;
     // A window that's already underway can still be booked, but not one that has ended.
     if (endTime <= new Date()) {
       return res.status(400).json({ message: "This time window has already ended" });
@@ -464,7 +474,7 @@ export async function registerRoutes(app: Express): Promise<void> {
       // can't both pay for the same window.
       let booking;
       try {
-        booking = await storage.createPendingBooking({ listingId, userId, startTime, endTime });
+        booking = await storage.createPendingBooking({ listingId, userId, eventId, startTime, endTime });
       } catch (err) {
         if (err instanceof BookingConflictError) {
           return res.status(409).json({ message: err.message });
@@ -484,7 +494,7 @@ export async function registerRoutes(app: Express): Promise<void> {
                 currency: 'usd',
                 product_data: {
                   name: listing.title,
-                  description: `Parking at ${listing.address}`,
+                  description: `Parking at ${listing.address} for ${event.name}`,
                 },
                 unit_amount: listing.price + TRANSACTION_FEE_CENTS,
               },

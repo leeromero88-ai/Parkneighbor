@@ -1,5 +1,5 @@
 import { useRoute, Link } from "wouter";
-import { useListing } from "@/hooks/use-listings";
+import { useListing, useListingEvents } from "@/hooks/use-listings";
 import { useCheckout } from "@/hooks/use-bookings";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2, MapPin, Check, Shield, User, Info, Bike } from "lucide-react";
@@ -130,10 +130,8 @@ export default function ListingDetails() {
                     </div>
                     {listing.offersParking && listing.spaces > 1 && (
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">Spaces</span>
-                        <span className="font-medium" data-testid="text-spots-left">
-                          {listing.spotsLeft} of {listing.spaces} left
-                        </span>
+                        <span className="text-muted-foreground">Spaces per event</span>
+                        <span className="font-medium" data-testid="text-spaces">{listing.spaces}</span>
                       </div>
                     )}
                     <div className="h-px bg-border my-4" />
@@ -147,6 +145,10 @@ export default function ListingDetails() {
                     <p className="text-sm text-center text-muted-foreground" data-testid="text-transport-only">
                       This host offers transport only. Booking rides is coming soon.
                     </p>
+                  ) : listing.upcomingEvents === 0 ? (
+                    <Button className="w-full text-lg h-12" disabled data-testid="button-no-events">
+                      No events yet
+                    </Button>
                   ) : listing.spotsLeft === 0 ? (
                     <Button className="w-full text-lg h-12" disabled data-testid="button-sold-out">
                       Sold out
@@ -181,14 +183,15 @@ export default function ListingDetails() {
 function BookingDialog({ listing }: { listing: any }) {
   // Redirects to Stripe Checkout. The booking is confirmed only after payment.
   const { mutate, isPending } = useCheckout();
+  const { data: events, isLoading } = useListingEvents(listing.id);
   const [open, setOpen] = useState(false);
+  const [eventId, setEventId] = useState<number | null>(null);
+
+  const selected = events?.find((e) => e.id === eventId);
 
   const handleBook = () => {
-    mutate({
-      listingId: listing.id,
-      startTime: new Date(listing.availableFrom).toISOString(),
-      endTime: new Date(listing.availableTo).toISOString(),
-    });
+    if (!selected) return;
+    mutate({ listingId: listing.id, eventId: selected.id });
   };
 
   return (
@@ -203,27 +206,56 @@ function BookingDialog({ listing }: { listing: any }) {
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Confirm Reservation</DialogTitle>
+          <DialogTitle>Choose your event</DialogTitle>
           <DialogDescription>
             You are booking <strong>{listing.title}</strong> near Hard Rock Stadium.
           </DialogDescription>
         </DialogHeader>
-        <div className="py-4 space-y-4 bg-muted/20 p-4 rounded-lg">
-          <div className="flex justify-between items-center">
-            <span className="text-sm text-muted-foreground">Date</span>
-            <span className="font-medium">{format(new Date(listing.availableFrom), "MMMM d, yyyy")}</span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-sm text-muted-foreground">Time</span>
-            <span className="font-medium">
-              {format(new Date(listing.availableFrom), "h:mm a")} - {format(new Date(listing.availableTo), "h:mm a")}
-            </span>
-          </div>
-          <div className="flex justify-between items-center border-t pt-4">
-            <span className="font-bold">Price</span>
-            <span className="font-bold text-xl text-primary">${(listing.price / 100).toFixed(2)}</span>
-          </div>
+
+        <div className="space-y-2" data-testid="list-events">
+          {isLoading && <Loader2 className="h-5 w-5 animate-spin mx-auto" />}
+          {!isLoading && events?.length === 0 && (
+            <p className="text-sm text-muted-foreground text-center">No upcoming events for this spot yet.</p>
+          )}
+          {events?.map((event) => {
+            const full = event.spotsLeft === 0;
+            const active = event.id === eventId;
+            return (
+              <button
+                key={event.id}
+                type="button"
+                disabled={full}
+                onClick={() => setEventId(event.id)}
+                className={`w-full text-left rounded-lg border p-3 transition-colors ${
+                  active ? "border-primary bg-primary/5" : "hover:bg-muted/50"
+                } ${full ? "opacity-50 cursor-not-allowed" : ""}`}
+                data-testid={`button-event-${event.id}`}
+              >
+                <div className="font-medium">{event.name}</div>
+                <div className="flex justify-between text-sm text-muted-foreground">
+                  <span>{format(new Date(event.windowStart), "EEE, MMM d")}</span>
+                  <span>{full ? "Sold out" : `${event.spotsLeft} of ${listing.spaces} left`}</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
+
+        {selected && (
+          <div className="py-4 space-y-3 bg-muted/20 p-4 rounded-lg">
+            <div className="flex justify-between items-center">
+              <span className="text-sm text-muted-foreground">Parking window</span>
+              <span className="font-medium">
+                {format(new Date(selected.windowStart), "h:mm a")} - {format(new Date(selected.windowEnd), "h:mm a")}
+              </span>
+            </div>
+            <div className="flex justify-between items-center border-t pt-3">
+              <span className="font-bold">Price</span>
+              <span className="font-bold text-xl text-primary">${(listing.price / 100).toFixed(2)}</span>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-start gap-2 text-xs text-muted-foreground bg-muted/50 p-3 rounded-lg">
           <Info className="h-4 w-4 shrink-0 mt-0.5" />
           <p>
@@ -234,7 +266,7 @@ function BookingDialog({ listing }: { listing: any }) {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} data-testid="button-cancel-booking">Cancel</Button>
-          <Button onClick={handleBook} disabled={isPending} data-testid="button-confirm-booking">
+          <Button onClick={handleBook} disabled={isPending || !selected} data-testid="button-confirm-booking">
             {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Continue to Payment
           </Button>
