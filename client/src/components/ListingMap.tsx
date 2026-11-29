@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Polyline, Tooltip, useMap } from "react-leaflet";
 import type { LatLngBoundsExpression, LatLngTuple } from "leaflet";
 import { Button } from "@/components/ui/button";
-import { Footprints, Navigation } from "lucide-react";
+import { Footprints, Bike, Navigation } from "lucide-react";
 import "leaflet/dist/leaflet.css";
 
 // Hard Rock Stadium, Miami Gardens, FL.
@@ -25,11 +25,19 @@ function straightLineMeters(a: LatLngTuple, b: LatLngTuple) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-async function fetchWalkingRoute(from: LatLngTuple, to: LatLngTuple): Promise<Route> {
+type Mode = "walk" | "bike";
+
+// Public OpenStreetMap routing servers, one per travel mode.
+const ROUTING_URL: Record<Mode, string> = {
+  walk: "https://routing.openstreetmap.de/routed-foot/route/v1/foot",
+  bike: "https://routing.openstreetmap.de/routed-bike/route/v1/driving",
+};
+// Meters per second, used only if the routing service is unavailable.
+const FALLBACK_SPEED: Record<Mode, number> = { walk: 1.35, bike: 4.2 };
+
+async function fetchRoute(mode: Mode, from: LatLngTuple, to: LatLngTuple): Promise<Route> {
   try {
-    const url =
-      `https://routing.openstreetmap.de/routed-foot/route/v1/foot/` +
-      `${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
+    const url = `${ROUTING_URL[mode]}/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
     const res = await fetch(url);
     if (!res.ok) throw new Error("route failed");
     const json = await res.json();
@@ -43,7 +51,7 @@ async function fetchWalkingRoute(from: LatLngTuple, to: LatLngTuple): Promise<Ro
     };
   } catch {
     const meters = straightLineMeters(from, to);
-    return { points: [from, to], meters, seconds: meters / 1.35, isEstimate: true }; // ~1.35 m/s walking
+    return { points: [from, to], meters, seconds: meters / FALLBACK_SPEED[mode], isEstimate: true };
   }
 }
 
@@ -55,14 +63,31 @@ function FitBounds({ bounds }: { bounds: LatLngBoundsExpression }) {
   return null;
 }
 
-export function ListingMap({ latitude, longitude, title }: { latitude: string; longitude: string; title: string }) {
+type TransportInfo = { seats?: number | null; priceCents?: number | null };
+
+export function ListingMap({
+  latitude,
+  longitude,
+  title,
+  transport,
+}: {
+  latitude: string;
+  longitude: string;
+  title: string;
+  // Set when the host offers pedicab rides.
+  transport?: TransportInfo | null;
+}) {
   const spot: LatLngTuple = [parseFloat(latitude), parseFloat(longitude)];
-  const [route, setRoute] = useState<Route | null>(null);
+  const [routes, setRoutes] = useState<Partial<Record<Mode, Route>>>({});
+  const [mode, setMode] = useState<Mode>("walk");
 
   useEffect(() => {
     let cancelled = false;
-    fetchWalkingRoute(spot, STADIUM).then((r) => {
-      if (!cancelled) setRoute(r);
+    setRoutes({});
+    (["walk", "bike"] as Mode[]).forEach((m) => {
+      fetchRoute(m, spot, STADIUM).then((r) => {
+        if (!cancelled) setRoutes((prev) => ({ ...prev, [m]: r }));
+      });
     });
     return () => {
       cancelled = true;
@@ -72,25 +97,53 @@ export function ListingMap({ latitude, longitude, title }: { latitude: string; l
 
   if (Number.isNaN(spot[0]) || Number.isNaN(spot[1])) return null;
 
+  const route = routes[mode];
+  const minutesFor = (m: Mode) => (routes[m] ? Math.max(1, Math.round(routes[m]!.seconds / 60)) : null);
   const bounds: LatLngBoundsExpression = route ? route.points : [spot, STADIUM];
   const miles = route ? route.meters / 1609.34 : 0;
-  const minutes = route ? Math.max(1, Math.round(route.seconds / 60)) : 0;
+  const minutes = minutesFor(mode);
+  // Naming the stadium (not a coordinate) lets Google pick the right gate.
   const directionsUrl =
     `https://www.google.com/maps/dir/?api=1&origin=${spot[0]},${spot[1]}` +
-    `&destination=${STADIUM[0]},${STADIUM[1]}&travelmode=walking`;
+    `&destination=${encodeURIComponent("Hard Rock Stadium, Miami Gardens, FL")}` +
+    `&travelmode=${mode === "walk" ? "walking" : "bicycling"}`;
 
   return (
     <div className="space-y-3" data-testid="listing-map">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xl font-bold font-display">Getting to the stadium</h3>
-        {route && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="text-route-summary">
-            <Footprints className="h-4 w-4" />
-            {route.isEstimate ? "About " : ""}
-            {minutes} min walk · {miles.toFixed(1)} mi
-          </div>
-        )}
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "walk" ? "default" : "outline"}
+            onClick={() => setMode("walk")}
+            data-testid="button-mode-walk"
+          >
+            <Footprints className="mr-1.5 h-4 w-4" /> Walk{minutesFor("walk") ? ` · ${minutesFor("walk")} min` : ""}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "bike" ? "default" : "outline"}
+            onClick={() => setMode("bike")}
+            data-testid="button-mode-bike"
+          >
+            <Bike className="mr-1.5 h-4 w-4" /> {transport ? "Pedicab" : "Bike"}
+            {minutesFor("bike") ? ` · ${minutesFor("bike")} min` : ""}
+          </Button>
+        </div>
       </div>
+
+      {route && (
+        <p className="text-sm text-muted-foreground" data-testid="text-route-summary">
+          {route.isEstimate ? "About " : ""}
+          {minutes} min {mode === "walk" ? "walk" : "by bike"} · {miles.toFixed(1)} mi
+          {mode === "bike" && transport?.priceCents
+            ? ` · Pedicab ride $${(transport.priceCents / 100).toFixed(2)}${transport.seats ? `, up to ${transport.seats} people` : ""}`
+            : ""}
+        </p>
+      )}
 
       <div className="h-72 rounded-2xl overflow-hidden border shadow-sm relative z-0">
         <MapContainer center={spot} zoom={15} scrollWheelZoom={false} className="h-full w-full">
@@ -98,7 +151,12 @@ export function ListingMap({ latitude, longitude, title }: { latitude: string; l
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          {route && <Polyline positions={route.points} pathOptions={{ color: "#2563eb", weight: 5, dashArray: route.isEstimate ? "8 8" : undefined }} />}
+          {route && (
+            <Polyline
+              positions={route.points}
+              pathOptions={{ color: mode === "walk" ? "#2563eb" : "#16a34a", weight: 5, dashArray: route.isEstimate ? "8 8" : undefined }}
+            />
+          )}
           <CircleMarker center={spot} radius={10} pathOptions={{ color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 }}>
             <Tooltip direction="top" offset={[0, -8]} permanent>{title}</Tooltip>
           </CircleMarker>
