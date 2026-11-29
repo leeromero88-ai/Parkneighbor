@@ -60,11 +60,14 @@ const blocksSlot: SQL = or(eq(bookings.status, "confirmed"), isFreshPending)!;
 // Spaces still free on a listing right now: its capacity minus the bookings
 // (confirmed or live holds) overlapping its window. Computed in SQL so the
 // list and detail pages share one definition.
-const spotsLeftSql = sql<number>`greatest(${listings.spaces} - (
+// Columns are written out with the table name on purpose: Drizzle drops the
+// table prefix in single-table selects, and inside the subquery a bare "id"
+// would then mean bookings.id instead of listings.id.
+const spotsLeftSql = sql<number>`greatest("listings"."spaces" - (
   select count(*) from bookings b
-  where b.listing_id = ${listings.id}
-    and b.start_time < ${listings.availableTo}
-    and b.end_time > ${listings.availableFrom}
+  where b.listing_id = "listings"."id"
+    and b.start_time < "listings"."available_to"
+    and b.end_time > "listings"."available_from"
     and (b.status = 'confirmed' or (b.status = 'pending' and b.created_at > now() - ${PENDING_HOLD_SQL}))
 ), 0)::int`;
 const listingWithSpots = { ...getTableColumns(listings), spotsLeft: spotsLeftSql };
