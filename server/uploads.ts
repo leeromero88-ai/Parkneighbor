@@ -44,7 +44,6 @@ export type PresignedUpload = {
   url: string;
   headers: Record<string, string>;
   imageUrl: string;
-  check?: string;
 };
 
 export async function createListingImageUpload(
@@ -66,15 +65,7 @@ export async function createListingImageUpload(
     { expiresIn: UPLOAD_URL_TTL_SECONDS },
   );
 
-  // TEMPORARY diagnostic: shape of the credentials only, never their values.
-  const rawId = process.env.AWS_ACCESS_KEY_ID ?? "";
-  const rawSecret = process.env.AWS_SECRET_ACCESS_KEY ?? "";
-  const check =
-    `akidLen=${rawId.length} akidTrimLen=${rawId.trim().length} akidFormatOk=${/^[A-Z0-9]{16,128}$/.test(rawId.trim())} ` +
-    `secretLen=${rawSecret.length} secretTrimLen=${rawSecret.trim().length} region=${JSON.stringify(getConfig().S3_REGION)} ` +
-    `hasSessionToken=${Boolean(process.env.AWS_SESSION_TOKEN)}`;
-
-  return { url, headers: { "Content-Type": contentType }, imageUrl: `${S3_PUBLIC_BASE_URL}/${key}`, check };
+  return { url, headers: { "Content-Type": contentType }, imageUrl: `${S3_PUBLIC_BASE_URL}/${key}` };
 }
 
 // Returns the S3 key if `imageUrl` is a photo this user uploaded, else null.
