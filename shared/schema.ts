@@ -27,6 +27,9 @@ export const listings = pgTable("listings", {
   offersTransport: boolean("offers_transport").notNull().default(false),
   transportSeats: integer("transport_seats"),
   transportPrice: integer("transport_price"), // Price per ride in cents
+  // How many cars the host can fit at once. A listing is sold out when this
+  // many bookings overlap its window.
+  spaces: integer("spaces").notNull().default(1),
   // Set when a host removes a listing that has bookings: it is hidden from the
   // site but kept so booking and payment history stays intact.
   archivedAt: timestamp("archived_at"),
@@ -60,6 +63,7 @@ export const insertListingBaseSchema = createInsertSchema(listings).omit({
     price: z.coerce.number().min(1, "Price must be at least 1 cent"),
     availableFrom: z.coerce.date(),
     availableTo: z.coerce.date(),
+    spaces: z.coerce.number().int().min(1, "At least 1 space").max(50, "Up to 50 spaces").default(1),
     offersParking: z.boolean().default(true),
     offersTransport: z.boolean().default(false),
     transportSeats: z.coerce.number().int().min(1, "Seats must be at least 1").max(20, "Seats can't be more than 20").nullish(),
@@ -109,6 +113,8 @@ export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
 // === EXPLICIT API CONTRACT TYPES ===
 
 export type Listing = typeof listings.$inferSelect;
+// Listing plus how many of its spaces are still free right now.
+export type ListingWithSpots = Listing & { spotsLeft: number };
 export type InsertListing = z.infer<typeof insertListingSchema>;
 export type CreateListingRequest = InsertListing;
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertListingSchema, listings, bookings } from './schema';
+import { insertListingSchema, listings, bookings, type ListingWithSpots } from './schema';
 
 // ============================================
 // SHARED ERROR SCHEMAS
@@ -32,14 +32,14 @@ export const api = {
         search: z.string().optional(),
       }).optional(),
       responses: {
-        200: z.array(z.custom<typeof listings.$inferSelect>()),
+        200: z.array(z.custom<ListingWithSpots>()),
       },
     },
     get: {
       method: 'GET' as const,
       path: '/api/listings/:id',
       responses: {
-        200: z.custom<typeof listings.$inferSelect>(),
+        200: z.custom<ListingWithSpots>(),
         404: errorSchemas.notFound,
       },
     },

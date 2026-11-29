@@ -1,12 +1,12 @@
 import { db } from "./db";
 import { 
   listings, bookings, users,
-  type Listing, type InsertListing, 
+  type Listing, type ListingWithSpots, type InsertListing, 
   type Booking, type InsertBooking, 
   type BookingWithListing
 } from "@shared/schema";
 import type { User } from "@shared/models/auth";
-import { eq, desc, and, or, lt, gt, ne, isNull, sql, type SQL } from "drizzle-orm";
+import { eq, desc, and, or, lt, gt, ne, isNull, sql, count, getTableColumns, type SQL } from "drizzle-orm";
 
 export const TRANSACTION_FEE_CENTS = 400;
 
@@ -57,6 +57,18 @@ const isFreshPending: SQL = and(
 // Anything that blocks a new checkout: confirmed bookings and live holds.
 const blocksSlot: SQL = or(eq(bookings.status, "confirmed"), isFreshPending)!;
 
+// Spaces still free on a listing right now: its capacity minus the bookings
+// (confirmed or live holds) overlapping its window. Computed in SQL so the
+// list and detail pages share one definition.
+const spotsLeftSql = sql<number>`greatest(${listings.spaces} - (
+  select count(*) from bookings b
+  where b.listing_id = ${listings.id}
+    and b.start_time < ${listings.availableTo}
+    and b.end_time > ${listings.availableFrom}
+    and (b.status = 'confirmed' or (b.status = 'pending' and b.created_at > now() - ${PENDING_HOLD_SQL}))
+), 0)::int`;
+const listingWithSpots = { ...getTableColumns(listings), spotsLeft: spotsLeftSql };
+
 // Lock the listing row so concurrent bookings for the same listing serialize.
 async function lockListing(tx: Tx, listingId: number): Promise<Listing | undefined> {
   const [listing] = await tx
@@ -69,9 +81,9 @@ async function lockListing(tx: Tx, listingId: number): Promise<Listing | undefin
 
 export interface IStorage {
   // Listings
-  getListings(): Promise<Listing[]>;
-  getListingsByUser(userId: string): Promise<Listing[]>;
-  getListing(id: number): Promise<Listing | undefined>;
+  getListings(): Promise<ListingWithSpots[]>;
+  getListingsByUser(userId: string): Promise<ListingWithSpots[]>;
+  getListing(id: number): Promise<ListingWithSpots | undefined>;
   setListingCoordinates(id: number, latitude: string, longitude: string): Promise<void>;
   createListing(listing: InsertListing & { userId: string }): Promise<Listing>;
   deleteListing(id: number, userId: string): Promise<boolean>;
@@ -101,17 +113,17 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
-  async getListings(): Promise<Listing[]> {
-    return await db.select().from(listings).where(isNull(listings.archivedAt)).orderBy(desc(listings.createdAt));
+  async getListings(): Promise<ListingWithSpots[]> {
+    return await db.select(listingWithSpots).from(listings).where(isNull(listings.archivedAt)).orderBy(desc(listings.createdAt));
   }
 
-  async getListing(id: number): Promise<Listing | undefined> {
-    const [listing] = await db.select().from(listings).where(eq(listings.id, id));
+  async getListing(id: number): Promise<ListingWithSpots | undefined> {
+    const [listing] = await db.select(listingWithSpots).from(listings).where(eq(listings.id, id));
     return listing;
   }
 
-  async getListingsByUser(userId: string): Promise<Listing[]> {
-    return await db.select().from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
+  async getListingsByUser(userId: string): Promise<ListingWithSpots[]> {
+    return await db.select(listingWithSpots).from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
   }
 
   async createListing(insertListing: InsertListing & { userId: string }): Promise<Listing> {
@@ -214,12 +226,11 @@ export class DatabaseStorage implements IStorage {
       const listing = await lockListing(tx, insertBooking.listingId);
       if (!listing) throw new Error("Listing not found");
 
-      const [conflict] = await tx
-        .select({ id: bookings.id })
+      const [{ taken }] = await tx
+        .select({ taken: count() })
         .from(bookings)
-        .where(and(overlapsWindow(listing.id, insertBooking.startTime, insertBooking.endTime), blocksSlot))
-        .limit(1);
-      if (conflict) throw new BookingConflictError();
+        .where(and(overlapsWindow(listing.id, insertBooking.startTime, insertBooking.endTime), blocksSlot));
+      if (taken >= listing.spaces) throw new BookingConflictError();
 
       const [booking] = await tx.insert(bookings).values({
         listingId: listing.id,
@@ -302,13 +313,12 @@ export class DatabaseStorage implements IStorage {
         eq(bookings.status, "confirmed"),
       ];
       if (existing) conflictConditions.push(ne(bookings.id, existing.id));
-      const [conflict] = await tx
-        .select({ id: bookings.id })
+      const [{ taken }] = await tx
+        .select({ taken: count() })
         .from(bookings)
-        .where(and(...conflictConditions))
-        .limit(1);
+        .where(and(...conflictConditions));
 
-      if (conflict) {
+      if (taken >= listing.spaces) {
         if (existing) {
           await tx.update(bookings).set({ status: "cancelled" }).where(eq(bookings.id, existing.id));
         }

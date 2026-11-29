@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -53,6 +53,7 @@ export function CreateListingForm() {
       address: "",
       imageUrl: "",
       price: 0,
+      spaces: 1,
       offersParking: true,
       offersTransport: false,
       transportSeats: undefined,
@@ -240,6 +241,22 @@ export function CreateListingForm() {
                   <FormControl>
                     <Input type="number" step="0.01" placeholder="25.00" {...field} data-testid="input-listing-price" />
                   </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
+          {offersParking && (
+            <FormField
+              control={form.control}
+              name="spaces"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Spaces available</FormLabel>
+                  <FormControl>
+                    <Input type="number" min={1} max={50} placeholder="1" {...field} data-testid="input-listing-spaces" />
+                  </FormControl>
+                  <FormDescription>How many cars fit. Each driver books one space.</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
