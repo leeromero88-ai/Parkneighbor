@@ -15,6 +15,7 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 - **Drivers** browse spots near the stadium, pick the event they are going to, and pay by card.
 - **Stadium events.** An events table (concerts and Dolphins home games) drives everything. Find Parking has an event filter, a search by address or street, and a month calendar with the event days marked. Each card shows the next event and how many spaces are left for it.
 - **Book by event.** Drivers choose an event in the booking dialog; the parking window (8 AM to midnight for concerts, 8 AM to 8 PM for games) is set by the server from that event, not typed by the user.
+- **Event admin.** Admins add, edit and delete stadium events from a page in the app; the parking window is worked out from the event's date and type.
 - **Several spaces per listing.** A host can offer up to 50 spaces. Capacity is counted per event, so a driveway with 4 spaces can show "3 of 4 left" for one game and "4 of 4 left" for the next, and "Sold out" when an event is full.
 - **Hosts** sign in with Google, list a spot with a photo, connect a bank account through Stripe Connect, and get paid when a driver books.
 - **Maps.** Every listing shows a map with the walking and biking route to the stadium, with distance and time, plus a link that opens Google Maps directions.
@@ -83,12 +84,14 @@ docs/            Screenshots and events.sql (creates and seeds the events table)
 4. `npm run dev`, then open http://localhost:5000.
 5. For Stripe webhooks locally: `stripe listen --forward-to localhost:5000/api/stripe/webhook`, and put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`.
 
+Optional: set `ADMIN_EMAILS` (comma-separated) to the Google emails that may manage events.
+
 Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`).
 
 ## Notes
 
 - Prices are stored in cents. Dates are stored as timestamps (UTC).
-- Events are added with SQL for now (see `docs/events.sql`); an admin screen is on the roadmap.
+- Admins manage stadium events at `/admin/events` (menu: Manage Events). Access is limited to the emails in `ADMIN_EMAILS` and is enforced on the server. An event that has bookings can be renamed but not deleted or moved. `docs/events.sql` holds the original seed data.
 - A booking holds a space while it is confirmed, or pending for less than 35 minutes.
 - Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.
 - Listing addresses are geocoded on the server when a listing is created or its address is edited. Older listings get their coordinates the first time they are opened.
@@ -100,7 +103,7 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 
 - Book a pedicab ride as an add-on to a parking reservation
 - Cancel a booking with a refund
-- Admin screen to add and edit stadium events
+- Import stadium events automatically from a schedule source (daily job), keeping the admin screen for corrections
 - Stadium gate picker, so routes end at the right entrance
 - Custom domain (parkneighbor.app)
 - Move hosting to AWS (ECS Fargate, RDS, Cognito, CloudFront)
