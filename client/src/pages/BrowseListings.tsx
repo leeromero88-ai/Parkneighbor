@@ -4,13 +4,15 @@ import { format } from "date-fns";
 import { ListingCard } from "@/components/ListingCard";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Search, Loader2, MapPinOff } from "lucide-react";
+import { Search, Loader2, MapPinOff, CalendarDays } from "lucide-react";
+import { EventCalendar } from "@/components/EventCalendar";
 import { motion } from "framer-motion";
 
 export default function BrowseListings() {
   const [inputValue, setInputValue] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [eventId, setEventId] = useState<number | undefined>(undefined);
+  const [showCalendar, setShowCalendar] = useState(false);
   const { data: events } = useUpcomingEvents();
   const { data: listings, isLoading, isError } = useListings(searchTerm, eventId);
 
@@ -59,6 +61,16 @@ export default function BrowseListings() {
                   data-testid="input-search"
                 />
               </div>
+              <Button
+                type="button"
+                variant={showCalendar ? "secondary" : "outline"}
+                className="h-11 px-4 rounded-xl"
+                onClick={() => setShowCalendar((v) => !v)}
+                data-testid="button-toggle-calendar"
+              >
+                <CalendarDays className="h-4 w-4 mr-2" />
+                Calendar
+              </Button>
               <Button type="submit" size="default" className="h-11 px-5 rounded-xl shadow-sm" data-testid="button-search">
                 <Search className="h-4 w-4 mr-2" />
                 Search
@@ -75,6 +87,18 @@ export default function BrowseListings() {
 
       {/* Grid */}
       <div className="container py-8">
+        {showCalendar && events && (
+          <div className="mb-8 max-w-md">
+            <EventCalendar
+              events={events}
+              selectedEventId={eventId}
+              onSelect={(id) => {
+                setEventId(id);
+                setShowCalendar(false);
+              }}
+            />
+          </div>
+        )}
         {isLoading ? (
           <div className="flex flex-col items-center justify-center h-64 gap-4">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
