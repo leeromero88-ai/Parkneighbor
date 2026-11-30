@@ -19,8 +19,6 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 - **Several spaces per listing.** A host can offer up to 50 spaces. Capacity is counted per event, so a driveway with 4 spaces can show "3 of 4 left" for one game and "4 of 4 left" for the next, and "Sold out" when an event is full.
 - **Hosts** sign in with Google, list a spot with a photo, connect a bank account through Stripe Connect, and get paid when a driver books.
 - **Maps.** Every listing shows a map with the walking and biking route to the stadium, with distance and time, plus a link that opens Google Maps directions.
-- **Parking, transport, or both.** Hosts choose what they offer: parking, pedicab rides to the stadium (seats and price per ride), or both.
-- **Pedicab add-on.** When a host offers a pedicab, drivers can add one ride from the spot to the stadium at checkout. The price is per ride, not per person, and goes to the host. The ride back is not included: driver and host arrange it between them. Hosts must acknowledge that they are responsible for any permits, insurance and local rules before listing a ride.
 - **Editing.** Hosts can edit a listing's title, description and address, and relist it for the next game. A removed listing that has bookings is archived, so payment history stays intact.
 - **No overbooking.** A space is held while the driver checks out. Bookings beyond a listing's capacity for that event are refused, and if two drivers somehow pay for the same slot, the later one is refunded automatically.
 
@@ -74,7 +72,7 @@ server/          Express backend
 shared/          Drizzle schema and types shared by client and server
 api/             Vercel Function entry
 script/          Build script
-docs/            Screenshots, events.sql (creates and seeds the events table) and pedicab.sql (adds the pedicab price column to bookings)
+docs/            Screenshots, events.sql (creates and seeds the events table) and pedicab.sql (adds the pedicab price column to bookings; paused feature, column kept)
 ```
 
 ## Run it locally
@@ -96,13 +94,14 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 - A booking holds a space while it is confirmed, or pending for less than 35 minutes.
 - Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.
 - Listing addresses are geocoded on the server when a listing is created or its address is edited. Older listings get their coordinates the first time they are opened.
-- The pedicab add-on is priced on the server from the listing, and Stripe Checkout shows it as its own line. Only the $4 service fee goes to ParkNeighbor; the pedicab amount goes to the host. The pedicab is provided by the host, not by ParkNeighbor, and the Terms of Service say so. Transport-only listings are shown but cannot be booked. If you set up your own database, run `docs/pedicab.sql` once.
+- Pedicab rides are paused until the local rules for operating them are confirmed. The code and the `pedicab_price` column stay in the project (old bookings still display), but the app no longer offers them: new listings are parking only, and the server ignores any pedicab request. Route guidance to the stadium is walking and biking only.
 - The domain is configured only in `APP_URL`.
 - The Stripe webhook listens for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`.
 
 ## Roadmap
 
 - Cancel a booking with a refund
+- Pedicab rides, once permits and insurance rules are confirmed
 - Import stadium events automatically from a schedule source (daily job), keeping the admin screen for corrections
 - Stadium gate picker, so routes end at the right entrance
 - Custom domain (parkneighbor.app)

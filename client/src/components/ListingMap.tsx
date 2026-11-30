@@ -63,19 +63,15 @@ function FitBounds({ bounds }: { bounds: LatLngBoundsExpression }) {
   return null;
 }
 
-type TransportInfo = { seats?: number | null; priceCents?: number | null };
 
 export function ListingMap({
   latitude,
   longitude,
   title,
-  transport,
 }: {
   latitude: string;
   longitude: string;
   title: string;
-  // Set when the host offers pedicab rides.
-  transport?: TransportInfo | null;
 }) {
   const spot: LatLngTuple = [parseFloat(latitude), parseFloat(longitude)];
   const [routes, setRoutes] = useState<Partial<Record<Mode, Route>>>({});
@@ -129,7 +125,7 @@ export function ListingMap({
             onClick={() => setMode("bike")}
             data-testid="button-mode-bike"
           >
-            <Bike className="mr-1.5 h-4 w-4" /> {transport ? "Pedicab" : "Bike"}
+            <Bike className="mr-1.5 h-4 w-4" /> Bike
             {minutesFor("bike") ? ` · ${minutesFor("bike")} min` : ""}
           </Button>
         </div>
@@ -139,9 +135,6 @@ export function ListingMap({
         <p className="text-sm text-muted-foreground" data-testid="text-route-summary">
           {route.isEstimate ? "About " : ""}
           {minutes} min {mode === "walk" ? "walk" : "by bike"} · {miles.toFixed(1)} mi
-          {mode === "bike" && transport?.priceCents
-            ? ` · Pedicab ride $${(transport.priceCents / 100).toFixed(2)}${transport.seats ? `, up to ${transport.seats} people` : ""}`
-            : ""}
         </p>
       )}
 

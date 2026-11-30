@@ -132,7 +132,7 @@ export interface IStorage {
   getBookingsByUser(userId: string): Promise<BookingWithListing[]>;
   getBookingById(id: number, userId: string): Promise<BookingWithListing | undefined>;
   getActivePendingHoldsForUser(listingId: number, userId: string, startTime: Date, endTime: Date): Promise<Booking[]>;
-  createPendingBooking(booking: InsertBooking & { userId: string; pedicab?: boolean }): Promise<Booking>;
+  createPendingBooking(booking: InsertBooking & { userId: string }): Promise<Booking>;
   attachStripeSession(bookingId: number, stripeSessionId: string): Promise<boolean>;
   cancelPendingBooking(bookingId: number): Promise<void>;
   cancelPendingBookingBySession(stripeSessionId: string): Promise<void>;
@@ -335,7 +335,7 @@ export class DatabaseStorage implements IStorage {
 
   // Holds the slot as "pending" while the driver pays. Throws
   // BookingConflictError if the window overlaps a confirmed booking or a live hold.
-  async createPendingBooking(insertBooking: InsertBooking & { userId: string; pedicab?: boolean }): Promise<Booking> {
+  async createPendingBooking(insertBooking: InsertBooking & { userId: string }): Promise<Booking> {
     return await db.transaction(async (tx) => {
       const listing = await lockListing(tx, insertBooking.listingId);
       if (!listing) throw new Error("Listing not found");
@@ -346,12 +346,6 @@ export class DatabaseStorage implements IStorage {
         .where(and(overlapsWindow(listing.id, insertBooking.startTime, insertBooking.endTime), blocksSlot));
       if (taken >= listing.spaces) throw new BookingConflictError();
 
-      // The pedicab ride is priced from the listing, never from the client.
-      const pedicabPrice =
-        insertBooking.pedicab && listing.offersTransport && listing.transportPrice
-          ? listing.transportPrice
-          : null;
-
       const [booking] = await tx.insert(bookings).values({
         listingId: listing.id,
         userId: insertBooking.userId,
@@ -359,8 +353,7 @@ export class DatabaseStorage implements IStorage {
         startTime: insertBooking.startTime,
         endTime: insertBooking.endTime,
         status: "pending",
-        pedicabPrice,
-        totalPrice: listing.price + TRANSACTION_FEE_CENTS + (pedicabPrice ?? 0),
+        totalPrice: listing.price + TRANSACTION_FEE_CENTS,
       }).returning();
       return booking;
     });

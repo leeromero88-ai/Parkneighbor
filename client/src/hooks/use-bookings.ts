@@ -25,7 +25,7 @@ export function useCheckout() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (data: { listingId: number; eventId: number; pedicab?: boolean }) => {
+    mutationFn: async (data: { listingId: number; eventId: number }) => {
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -122,8 +122,6 @@ export const insertBookingSchema = createInsertSchema(bookings).omit({
 export const checkoutRequestSchema = z.object({
   listingId: z.coerce.number().int().positive(),
   eventId: z.coerce.number().int().positive(),
-  // Add the host's pedicab ride (one ride to the stadium, up to the listing's seats; the ride back is arranged with the host).
-  pedicab: z.boolean().optional().default(false),
 });
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
 

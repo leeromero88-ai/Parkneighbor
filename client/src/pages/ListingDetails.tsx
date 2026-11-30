@@ -2,7 +2,7 @@ import { useRoute, Link } from "wouter";
 import { useListing, useListingEvents } from "@/hooks/use-listings";
 import { useCheckout } from "@/hooks/use-bookings";
 import { useAuth } from "@/hooks/use-auth";
-import { Loader2, MapPin, Check, Shield, User, Info, Bike } from "lucide-react";
+import { Loader2, MapPin, Check, Shield, User, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
@@ -53,24 +53,6 @@ export default function ListingDetails() {
                   {listing.description}
                 </p>
                 
-                {listing.offersTransport && (
-                  <div className="mt-8 flex items-start gap-3 p-4 rounded-xl border border-primary/20 bg-primary/5" data-testid="section-transport">
-                    <Bike className="h-6 w-6 text-primary shrink-0" />
-                    <div>
-                      <h4 className="font-semibold">Pedicab rides to the stadium</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Seats up to {listing.transportSeats} people
-                        {listing.transportPrice ? ` · $${(listing.transportPrice / 100).toFixed(2)} per ride` : ""}
-                      </p>
-                      {listing.offersParking && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          You can add the ride to the stadium when you reserve; the ride back is arranged with the host. The host provides the pedicab and is responsible for its permits and insurance.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex items-start gap-3 p-4 rounded-xl bg-muted/30">
                     <Shield className="h-6 w-6 text-accent shrink-0" />
@@ -95,7 +77,6 @@ export default function ListingDetails() {
                 latitude={listing.latitude}
                 longitude={listing.longitude}
                 title={listing.title}
-                transport={listing.offersTransport ? { seats: listing.transportSeats, priceCents: listing.transportPrice } : null}
               />
             )}
 
@@ -191,14 +172,12 @@ function BookingDialog({ listing }: { listing: any }) {
   const { data: events, isLoading } = useListingEvents(listing.id);
   const [open, setOpen] = useState(false);
   const [eventId, setEventId] = useState<number | null>(null);
-  const [pedicab, setPedicab] = useState(false);
-  const hasPedicab = !!(listing.offersTransport && listing.transportPrice);
 
   const selected = events?.find((e) => e.id === eventId);
 
   const handleBook = () => {
     if (!selected) return;
-    mutate({ listingId: listing.id, eventId: selected.id, pedicab: hasPedicab && pedicab });
+    mutate({ listingId: listing.id, eventId: selected.id });
   };
 
   return (
@@ -259,36 +238,10 @@ function BookingDialog({ listing }: { listing: any }) {
             <div className="flex justify-between items-center border-t pt-3">
               <span className="font-bold">Price</span>
               <span className="font-bold text-xl text-primary" data-testid="text-booking-total">
-                ${((listing.price + (hasPedicab && pedicab ? listing.transportPrice : 0)) / 100).toFixed(2)}
+                ${(listing.price / 100).toFixed(2)}
               </span>
             </div>
           </div>
-        )}
-
-        {selected && hasPedicab && (
-          <label
-            className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${pedicab ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
-            data-testid="label-add-pedicab"
-          >
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4"
-              checked={pedicab}
-              onChange={(e) => setPedicab(e.target.checked)}
-              data-testid="checkbox-add-pedicab"
-            />
-            <div className="text-sm">
-              <div className="flex items-center gap-2 font-medium">
-                <Bike className="h-4 w-4" /> Add a pedicab ride, ${(listing.transportPrice / 100).toFixed(2)}
-              </div>
-              <p className="text-muted-foreground">
-                One ride from the spot to the stadium, for up to {listing.transportSeats} people.
-                The ride back is not included: arrange it with the host.
-                The pedicab is provided by the host, not by ParkNeighbor. The host is responsible for the permits,
-                insurance and rules that apply to it.
-              </p>
-            </div>
-          </label>
         )}
 
         <div className="flex items-start gap-2 text-xs text-muted-foreground bg-muted/50 p-3 rounded-lg">
