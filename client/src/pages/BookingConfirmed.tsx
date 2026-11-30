@@ -4,6 +4,7 @@ import { Loader2, MapPin, Calendar, Clock, Car, Navigation, Shield, Mail, Credit
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { format } from "date-fns";
+import { HostContact } from "@/components/HostContact";
 
 export default function BookingConfirmed() {
   const searchParams = new URLSearchParams(window.location.search);
@@ -143,6 +144,13 @@ export default function BookingConfirmed() {
                 Navigate to Parking Spot
               </Button>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="mb-6">
+          <CardContent className="p-5">
+            <h2 className="font-bold text-lg mb-4">Contact the host</h2>
+            <HostContact phone={listing.contactPhone} instructions={listing.arrivalInstructions} />
           </CardContent>
         </Card>
 

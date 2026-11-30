@@ -53,6 +53,8 @@ export function CreateListingForm() {
       imageUrl: "",
       price: 0,
       spaces: 1,
+      contactPhone: "",
+      arrivalInstructions: "",
       offersParking: true,
       offersTransport: false,
       transportSeats: undefined,
@@ -223,6 +225,44 @@ export function CreateListingForm() {
             </FormItem>
           )}
         />
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="contactPhone"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Your phone number</FormLabel>
+                <FormControl>
+                  <Input type="tel" placeholder="(305) 555-0123" {...field} data-testid="input-listing-phone" />
+                </FormControl>
+                <FormDescription>
+                  Shared only with drivers who have paid for your spot, so they can reach you on arrival.
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="arrivalInstructions"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Arrival instructions (optional)</FormLabel>
+                <FormControl>
+                  <Textarea
+                    placeholder="e.g. Gate code 1234, park on the left side of the driveway"
+                    className="min-h-[80px]"
+                    {...field}
+                    value={field.value ?? ""}
+                    data-testid="input-listing-arrival"
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
 
         <FormField
           control={form.control}

@@ -1,4 +1,5 @@
 import { useBookings } from "@/hooks/use-bookings";
+import { HostContact } from "@/components/HostContact";
 import { Loader2, CalendarClock, MapPin, CheckCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -92,6 +93,10 @@ function BookingCard({ booking }: { booking: any }) {
               {format(new Date(booking.startTime), "h:mm a")} - {format(new Date(booking.endTime), "h:mm a")}
             </span>
           </div>
+        </div>
+
+        <div className="mb-4">
+          <HostContact phone={booking.listing.contactPhone} instructions={booking.listing.arrivalInstructions} />
         </div>
 
         <div className="flex items-center justify-between pt-2 border-t">
