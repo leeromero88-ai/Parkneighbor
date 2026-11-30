@@ -64,7 +64,7 @@ export default function ListingDetails() {
                       </p>
                       {listing.offersParking && (
                         <p className="text-xs text-muted-foreground mt-1">
-                          You can add it when you reserve. The host provides the pedicab and is responsible for its permits and insurance.
+                          You can add the ride to the stadium when you reserve; the ride back is arranged with the host. The host provides the pedicab and is responsible for its permits and insurance.
                         </p>
                       )}
                     </div>
@@ -211,7 +211,7 @@ function BookingDialog({ listing }: { listing: any }) {
           Reserve Spot
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Choose your event</DialogTitle>
           <DialogDescription>
@@ -282,7 +282,8 @@ function BookingDialog({ listing }: { listing: any }) {
                 <Bike className="h-4 w-4" /> Add a pedicab ride, ${(listing.transportPrice / 100).toFixed(2)}
               </div>
               <p className="text-muted-foreground">
-                One round trip between the spot and the stadium, for up to {listing.transportSeats} people.
+                One ride from the spot to the stadium, for up to {listing.transportSeats} people.
+                The ride back is not included: arrange it with the host.
                 The pedicab is provided by the host, not by ParkNeighbor. The host is responsible for the permits,
                 insurance and rules that apply to it.
               </p>

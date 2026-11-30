@@ -78,7 +78,7 @@ function BookingCard({ booking }: { booking: any }) {
             <div className="flex justify-between gap-3 text-sm">
               <span className="text-muted-foreground">Pedicab</span>
               <span className="font-medium text-right" data-testid={`text-booking-pedicab-${booking.id}`}>
-                Round trip, ${(booking.pedicabPrice / 100).toFixed(2)}
+                Ride to the stadium, ${(booking.pedicabPrice / 100).toFixed(2)}
               </span>
             </div>
           ) : null}
