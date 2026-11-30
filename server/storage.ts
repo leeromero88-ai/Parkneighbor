@@ -86,9 +86,21 @@ function availabilityFields(eventId?: number) {
   };
 }
 
-function listingWithSpots(eventId?: number) {
+// The host's phone and arrival instructions are private until a driver has
+// paid, so public listing queries return them as null. Only the owner's own
+// listings (includeContact) carry them.
+function listingWithSpots(eventId?: number, includeContact = false) {
   const { hasEvent, ...fields } = availabilityFields(eventId);
-  return { select: { ...getTableColumns(listings), ...fields }, hasEvent };
+  const hidden = includeContact ? {} : {
+    contactPhone: sql<string | null>`null::text`,
+    arrivalInstructions: sql<string | null>`null::text`,
+  };
+  return { select: { ...getTableColumns(listings), ...hidden, ...fields }, hasEvent };
+}
+
+// A driver only sees the host's contact on a confirmed booking.
+function withContactIfPaid(booking: Booking, listing: Listing): Listing {
+  return booking.status === "confirmed" ? listing : { ...listing, contactPhone: null, arrivalInstructions: null };
 }
 
 // Lock the listing row so concurrent bookings for the same listing serialize.
@@ -164,7 +176,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getListingsByUser(userId: string): Promise<ListingWithSpots[]> {
-    return await db.select(listingWithSpots().select).from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
+    return await db.select(listingWithSpots(undefined, true).select).from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
   }
 
   async createListing(insertListing: InsertListing & { userId: string }): Promise<Listing> {
@@ -299,7 +311,7 @@ export class DatabaseStorage implements IStorage {
 
     return results.map(row => ({
       ...row.booking,
-      listing: row.listing,
+      listing: withContactIfPaid(row.booking, row.listing),
       event: row.event,
     }));
   }
@@ -319,7 +331,7 @@ export class DatabaseStorage implements IStorage {
     
     return {
       ...results[0].booking,
-      listing: results[0].listing,
+      listing: withContactIfPaid(results[0].booking, results[0].listing),
       event: results[0].event,
     };
   }

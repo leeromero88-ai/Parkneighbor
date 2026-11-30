@@ -85,7 +85,13 @@ export async function registerRoutes(app: Express): Promise<void> {
       if (!parsedInput.offersParking) {
         return res.status(400).json({ message: "Only parking listings are available right now.", field: "offersParking" });
       }
-      const input = { ...parsedInput, offersTransport: false, transportSeats: null, transportPrice: null };
+      const input = {
+        ...parsedInput,
+        arrivalInstructions: parsedInput.arrivalInstructions?.trim() || null,
+        offersTransport: false,
+        transportSeats: null,
+        transportPrice: null,
+      };
       if (input.imageUrl && !isOwnedImageUrl(input.imageUrl, userId)) {
         return res.status(400).json({ message: "Invalid image", field: "imageUrl" });
       }

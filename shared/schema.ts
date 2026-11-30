@@ -30,6 +30,10 @@ export const listings = pgTable("listings", {
   // How many cars the host can fit at once. A listing is sold out when this
   // many bookings overlap its window.
   spaces: integer("spaces").notNull().default(1),
+  // How a driver with a confirmed booking reaches the host. Never sent to the
+  // public: the server strips both fields from listings and unpaid bookings.
+  contactPhone: text("contact_phone"),
+  arrivalInstructions: text("arrival_instructions"),
   // Set when a host removes a listing that has bookings: it is hidden from the
   // site but kept so booking and payment history stays intact.
   archivedAt: timestamp("archived_at"),
@@ -69,6 +73,11 @@ export const bookings = pgTable("bookings", {
 
 // === BASE SCHEMAS ===
 
+export function isValidPhone(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  return /^[+()\d\s.-]+$/.test(value) && digits.length >= 10 && digits.length <= 15;
+}
+
 export const insertListingBaseSchema = createInsertSchema(listings).omit({ 
   id: true, 
   userId: true, 
@@ -79,6 +88,8 @@ export const insertListingBaseSchema = createInsertSchema(listings).omit({
     availableFrom: z.coerce.date(),
     availableTo: z.coerce.date(),
     spaces: z.coerce.number().int().min(1, "At least 1 space").max(50, "Up to 50 spaces").default(1),
+    contactPhone: z.string().trim().refine(isValidPhone, "Enter a valid phone number, for example (305) 555-0123"),
+    arrivalInstructions: z.string().trim().max(500, "Keep arrival instructions under 500 characters").nullish(),
     offersParking: z.boolean().default(true),
     offersTransport: z.boolean().default(false),
     transportSeats: z.coerce.number().int().min(1, "Seats must be at least 1").max(20, "Seats can't be more than 20").nullish(),

@@ -72,7 +72,7 @@ server/          Express backend
 shared/          Drizzle schema and types shared by client and server
 api/             Vercel Function entry
 script/          Build script
-docs/            Screenshots, events.sql (creates and seeds the events table) and pedicab.sql (adds the pedicab price column to bookings; paused feature, column kept)
+docs/            Screenshots, events.sql (creates and seeds the events table) pedicab.sql (adds the pedicab price column to bookings; paused feature, column kept) and host-contact.sql (adds the host phone and arrival instructions to listings)
 ```
 
 ## Run it locally
@@ -90,6 +90,7 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 ## Notes
 
 - Prices are stored in cents. Dates are stored as timestamps (UTC).
+- Hosts leave a phone number and optional arrival instructions when listing. The server hides both from public listing responses and from unpaid bookings; a driver sees them only on a confirmed booking (Booking Confirmed and My Bookings). Listings created before this feature have no phone, and drivers see "the host didn't leave a contact number".
 - Admins manage stadium events at `/admin/events` (menu: Manage Events). Access is limited to the emails in `ADMIN_EMAILS` and is enforced on the server. An event that has bookings can be renamed but not deleted or moved. `docs/events.sql` holds the original seed data.
 - A booking holds a space while it is confirmed, or pending for less than 35 minutes.
 - Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.

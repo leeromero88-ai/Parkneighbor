@@ -116,6 +116,7 @@ export default function Terms() {
                   <li>Maintain safe and accessible conditions</li>
                   <li>Comply with all local laws and homeowner association rules</li>
                   <li>Not discriminate against any driver</li>
+                  <li>Provide a phone number, which is shared only with drivers who have paid for your spot</li>
                 </ul>
               </div>
             </CardContent>
