@@ -6,13 +6,12 @@ import { useCreateListing } from "@/hooks/use-listings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { format, startOfDay, endOfDay } from "date-fns";
-import { CalendarIcon, Loader2, X, ImageIcon, Car, Bike } from "lucide-react";
+import { CalendarIcon, Loader2, X, ImageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { useState, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -41,8 +40,6 @@ export function CreateListingForm() {
   const [, setLocation] = useLocation();
   const { mutate, isPending } = useCreateListing();
   const [uploading, setUploading] = useState(false);
-  const [transportAck, setTransportAck] = useState(false);
-  const [showAckError, setShowAckError] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
@@ -65,8 +62,6 @@ export function CreateListingForm() {
     },
   });
 
-  const offersParking = form.watch("offersParking");
-  const offersTransport = form.watch("offersTransport");
 
   const handleImageUpload = async (file: File) => {
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
@@ -130,21 +125,16 @@ export function CreateListingForm() {
       toast({ title: "Invalid dates", description: "'Available To' must be on or after 'Available From'", variant: "destructive" });
       return;
     }
-    if (data.offersTransport && !transportAck) {
-      setShowAckError(true);
-      return;
-    }
-    const transportPriceCents = data.offersTransport && data.transportPrice
-      ? Math.round(data.transportPrice * 100)
-      : null;
     const apiData = {
       ...data,
       availableFrom: startOfDay(data.availableFrom),
       availableTo: endOfDay(data.availableTo),
-      // A transport-only listing has no parking price; the ride price stands in.
-      price: data.offersParking ? Math.round(data.price * 100) : (transportPriceCents ?? 0),
-      transportSeats: data.offersTransport ? data.transportSeats : null,
-      transportPrice: transportPriceCents,
+      price: Math.round(data.price * 100),
+      // Pedicab rides are paused: listings are parking only.
+      offersParking: true,
+      offersTransport: false,
+      transportSeats: null,
+      transportPrice: null,
     };
     
     mutate(apiData, {
@@ -157,94 +147,6 @@ export function CreateListingForm() {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        <div className="space-y-3">
-          <FormLabel>What do you offer?</FormLabel>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField
-              control={form.control}
-              name="offersParking"
-              render={({ field }) => (
-                <label className="flex items-start gap-3 rounded-lg border p-4 cursor-pointer hover:bg-muted/30">
-                  <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} data-testid="checkbox-offers-parking" />
-                  <div>
-                    <div className="flex items-center gap-2 font-medium"><Car className="h-4 w-4" /> Parking</div>
-                    <p className="text-xs text-muted-foreground">Rent your driveway or lot.</p>
-                  </div>
-                </label>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="offersTransport"
-              render={({ field }) => (
-                <label className="flex items-start gap-3 rounded-lg border p-4 cursor-pointer hover:bg-muted/30">
-                  <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} data-testid="checkbox-offers-transport" />
-                  <div>
-                    <div className="flex items-center gap-2 font-medium"><Bike className="h-4 w-4" /> Transport</div>
-                    <p className="text-xs text-muted-foreground">Pedicab rides to the stadium.</p>
-                  </div>
-                </label>
-              )}
-            />
-          </div>
-          <p className="text-xs text-muted-foreground">Offer one or both.</p>
-          <FormMessage>{form.formState.errors.offersParking?.message}</FormMessage>
-        </div>
-
-        {offersTransport && (
-          <div className="grid gap-6 md:grid-cols-2 rounded-lg border bg-muted/20 p-4">
-            <FormField
-              control={form.control}
-              name="transportSeats"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Seats per ride</FormLabel>
-                  <FormControl>
-                    <Input type="number" min={1} max={20} placeholder="4" {...field} value={field.value ?? ""} data-testid="input-transport-seats" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="transportPrice"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Price per ride ($)</FormLabel>
-                  <FormControl>
-                    <Input type="number" step="0.01" placeholder="10.00" {...field} value={field.value ?? ""} data-testid="input-transport-price" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="md:col-span-2">
-              <label className="flex items-start gap-3 text-sm cursor-pointer" data-testid="label-transport-ack">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-4 w-4"
-                  checked={transportAck}
-                  onChange={(e) => {
-                    setTransportAck(e.target.checked);
-                    if (e.target.checked) setShowAckError(false);
-                  }}
-                  data-testid="checkbox-transport-ack"
-                />
-                <span>
-                  I understand that I provide this pedicab service myself, not ParkNeighbor. I am responsible for any
-                  permits, licenses, insurance and local rules that apply to it, and for the safety of my passengers.
-                </span>
-              </label>
-              {showAckError && !transportAck && (
-                <p className="text-sm font-medium text-destructive mt-2" data-testid="text-transport-ack-error">
-                  Please confirm this to offer pedicab rides.
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-
         <div className="grid gap-6 md:grid-cols-2">
           <FormField
             control={form.control}
@@ -260,37 +162,33 @@ export function CreateListingForm() {
             )}
           />
 
-          {offersParking && (
-            <FormField
-              control={form.control}
-              name="price"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Parking price ($)</FormLabel>
-                  <FormControl>
-                    <Input type="number" step="0.01" placeholder="25.00" {...field} data-testid="input-listing-price" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-          {offersParking && (
-            <FormField
-              control={form.control}
-              name="spaces"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Spaces available</FormLabel>
-                  <FormControl>
-                    <Input type="number" min={1} max={50} placeholder="1" {...field} data-testid="input-listing-spaces" />
-                  </FormControl>
-                  <FormDescription>How many cars fit. Each driver books one space.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
+          <FormField
+            control={form.control}
+            name="price"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Parking price ($)</FormLabel>
+                <FormControl>
+                  <Input type="number" step="0.01" placeholder="25.00" {...field} data-testid="input-listing-price" />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="spaces"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Spaces available</FormLabel>
+                <FormControl>
+                  <Input type="number" min={1} max={50} placeholder="1" {...field} data-testid="input-listing-spaces" />
+                </FormControl>
+                <FormDescription>How many cars fit. Each driver books one space.</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
         </div>
 
         <FormField
