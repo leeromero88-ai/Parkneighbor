@@ -41,6 +41,8 @@ export function CreateListingForm() {
   const [, setLocation] = useLocation();
   const { mutate, isPending } = useCreateListing();
   const [uploading, setUploading] = useState(false);
+  const [transportAck, setTransportAck] = useState(false);
+  const [showAckError, setShowAckError] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
@@ -128,6 +130,10 @@ export function CreateListingForm() {
       toast({ title: "Invalid dates", description: "'Available To' must be on or after 'Available From'", variant: "destructive" });
       return;
     }
+    if (data.offersTransport && !transportAck) {
+      setShowAckError(true);
+      return;
+    }
     const transportPriceCents = data.offersTransport && data.transportPrice
       ? Math.round(data.transportPrice * 100)
       : null;
@@ -213,6 +219,29 @@ export function CreateListingForm() {
                 </FormItem>
               )}
             />
+            <div className="md:col-span-2">
+              <label className="flex items-start gap-3 text-sm cursor-pointer" data-testid="label-transport-ack">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4"
+                  checked={transportAck}
+                  onChange={(e) => {
+                    setTransportAck(e.target.checked);
+                    if (e.target.checked) setShowAckError(false);
+                  }}
+                  data-testid="checkbox-transport-ack"
+                />
+                <span>
+                  I understand that I provide this pedicab service myself, not ParkNeighbor. I am responsible for any
+                  permits, licenses, insurance and local rules that apply to it, and for the safety of my passengers.
+                </span>
+              </label>
+              {showAckError && !transportAck && (
+                <p className="text-sm font-medium text-destructive mt-2" data-testid="text-transport-ack-error">
+                  Please confirm this to offer pedicab rides.
+                </p>
+              )}
+            </div>
           </div>
         )}
 

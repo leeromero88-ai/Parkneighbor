@@ -74,6 +74,14 @@ function BookingCard({ booking }: { booking: any }) {
               <span className="font-medium text-right" data-testid={`text-booking-event-${booking.id}`}>{booking.event.name}</span>
             </div>
           )}
+          {booking.pedicabPrice ? (
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Pedicab</span>
+              <span className="font-medium text-right" data-testid={`text-booking-pedicab-${booking.id}`}>
+                Round trip, ${(booking.pedicabPrice / 100).toFixed(2)}
+              </span>
+            </div>
+          ) : null}
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Date</span>
             <span className="font-medium">{format(new Date(booking.startTime), "MMM d, yyyy")}</span>

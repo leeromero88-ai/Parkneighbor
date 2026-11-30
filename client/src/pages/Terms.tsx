@@ -65,6 +65,7 @@ export default function Terms() {
                 <h4 className="font-semibold text-foreground">ParkNeighbor is NOT liable for:</h4>
                 <ul className="list-disc pl-6 space-y-2">
                   <li>Theft, vandalism, or damage to your vehicle while parked at any listed location</li>
+                  <li>Pedicab or other rides offered by hosts, including their permits, licenses, insurance, safety, and compliance with local rules. Hosts who offer rides are solely responsible for them</li>
                   <li>Personal injury occurring on host properties</li>
                   <li>Disputes between drivers and parking space hosts</li>
                   <li>Accuracy of listing descriptions, photos, or availability</li>
