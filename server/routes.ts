@@ -587,8 +587,8 @@ export async function registerRoutes(app: Express): Promise<void> {
                   price_data: {
                     currency: 'usd',
                     product_data: {
-                      name: 'Pedicab ride (round trip)',
-                      description: `Up to ${listing.transportSeats ?? 1} people, between the spot and the stadium`,
+                      name: 'Pedicab ride to the stadium',
+                      description: `Up to ${listing.transportSeats ?? 1} people. The ride back is arranged with the host.`,
                     },
                     unit_amount: booking.pedicabPrice,
                   },
