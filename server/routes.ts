@@ -490,7 +490,7 @@ export async function registerRoutes(app: Express): Promise<void> {
       const issue = parsed.error.errors[0];
       return res.status(400).json({ message: issue.message, field: issue.path.join('.') });
     }
-    const { listingId, eventId } = parsed.data;
+    const { listingId, eventId, pedicab } = parsed.data;
 
     const event = await storage.getEvent(eventId);
     if (!event) {
@@ -515,6 +515,9 @@ export async function registerRoutes(app: Express): Promise<void> {
 
       if (startTime < listing.availableFrom || endTime > listing.availableTo) {
         return res.status(400).json({ message: "Requested time is outside this listing's availability" });
+      }
+      if (pedicab && !(listing.offersTransport && listing.transportPrice)) {
+        return res.status(400).json({ message: "This host doesn't offer a pedicab ride." });
       }
 
       const host = await storage.getUser(listing.userId);
@@ -552,7 +555,7 @@ export async function registerRoutes(app: Express): Promise<void> {
       // can't both pay for the same window.
       let booking;
       try {
-        booking = await storage.createPendingBooking({ listingId, userId, eventId, startTime, endTime });
+        booking = await storage.createPendingBooking({ listingId, userId, eventId, startTime, endTime, pedicab });
       } catch (err) {
         if (err instanceof BookingConflictError) {
           return res.status(409).json({ message: err.message });
@@ -578,6 +581,20 @@ export async function registerRoutes(app: Express): Promise<void> {
               },
               quantity: 1,
             },
+            // The pedicab ride goes to the host along with the parking price.
+            ...(booking.pedicabPrice
+              ? [{
+                  price_data: {
+                    currency: 'usd',
+                    product_data: {
+                      name: 'Pedicab ride (round trip)',
+                      description: `Up to ${listing.transportSeats ?? 1} people, between the spot and the stadium`,
+                    },
+                    unit_amount: booking.pedicabPrice,
+                  },
+                  quantity: 1,
+                }]
+              : []),
           ],
           mode: 'payment',
           expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_TTL_SECONDS,

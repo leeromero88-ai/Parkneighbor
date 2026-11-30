@@ -57,6 +57,9 @@ export const bookings = pgTable("bookings", {
   // Stripe session can move a booking to "confirmed".
   status: text("status", { enum: ["pending", "confirmed", "cancelled"] }).default("pending").notNull(),
   totalPrice: integer("total_price").notNull(),
+  // Price of the pedicab ride added to this booking, in cents (null = none).
+  // Copied from the listing at booking time so later edits don't change it.
+  pedicabPrice: integer("pedicab_price"),
   stripeSessionId: text("stripe_session_id"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => [
@@ -108,6 +111,7 @@ export const insertBookingSchema = createInsertSchema(bookings).omit({
   createdAt: true,
   status: true, // Status is managed by backend
   totalPrice: true, // Price calculated by backend
+  pedicabPrice: true, // Copied from the listing by backend
   stripeSessionId: true, // Set by backend from Stripe Checkout
 }).extend({
     startTime: z.coerce.date(),
@@ -118,6 +122,8 @@ export const insertBookingSchema = createInsertSchema(bookings).omit({
 export const checkoutRequestSchema = z.object({
   listingId: z.coerce.number().int().positive(),
   eventId: z.coerce.number().int().positive(),
+  // Add the host's pedicab ride (one ride, up to the listing's seats, round trip).
+  pedicab: z.boolean().optional().default(false),
 });
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
 
