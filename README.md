@@ -20,6 +20,7 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 - **Hosts** sign in with Google, list a spot with a photo, connect a bank account through Stripe Connect, and get paid when a driver books.
 - **Maps.** Every listing shows a map with the walking and biking route to the stadium, with distance and time, plus a link that opens Google Maps directions.
 - **Parking, transport, or both.** Hosts choose what they offer: parking, pedicab rides to the stadium (seats and price per ride), or both.
+- **Pedicab add-on.** When a host offers a pedicab, drivers can add one ride from the spot to the stadium at checkout. The price is per ride, not per person, and goes to the host. The ride back is not included: driver and host arrange it between them. Hosts must acknowledge that they are responsible for any permits, insurance and local rules before listing a ride.
 - **Editing.** Hosts can edit a listing's title, description and address, and relist it for the next game. A removed listing that has bookings is archived, so payment history stays intact.
 - **No overbooking.** A space is held while the driver checks out. Bookings beyond a listing's capacity for that event are refused, and if two drivers somehow pay for the same slot, the later one is refunded automatically.
 
@@ -73,7 +74,7 @@ server/          Express backend
 shared/          Drizzle schema and types shared by client and server
 api/             Vercel Function entry
 script/          Build script
-docs/            Screenshots and events.sql (creates and seeds the events table)
+docs/            Screenshots, events.sql (creates and seeds the events table) and pedicab.sql (adds the pedicab price column to bookings)
 ```
 
 ## Run it locally
@@ -95,13 +96,12 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 - A booking holds a space while it is confirmed, or pending for less than 35 minutes.
 - Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.
 - Listing addresses are geocoded on the server when a listing is created or its address is edited. Older listings get their coordinates the first time they are opened.
-- Booking a pedicab ride is not available yet. Transport-only listings are shown but cannot be booked.
+- The pedicab add-on is priced on the server from the listing, and Stripe Checkout shows it as its own line. Only the $4 service fee goes to ParkNeighbor; the pedicab amount goes to the host. The pedicab is provided by the host, not by ParkNeighbor, and the Terms of Service say so. Transport-only listings are shown but cannot be booked. If you set up your own database, run `docs/pedicab.sql` once.
 - The domain is configured only in `APP_URL`.
 - The Stripe webhook listens for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`.
 
 ## Roadmap
 
-- Book a pedicab ride as an add-on to a parking reservation
 - Cancel a booking with a refund
 - Import stadium events automatically from a schedule source (daily job), keeping the admin screen for corrections
 - Stadium gate picker, so routes end at the right entrance
