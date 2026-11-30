@@ -31,13 +31,13 @@ export default function Terms() {
             </CardHeader>
             <CardContent className="text-muted-foreground space-y-4">
               <p>
-                <strong className="text-foreground">Transaction Fee:</strong> A $4.00 service fee is added to each 
-                parking reservation. This fee covers platform maintenance, payment processing, customer support, 
+                <strong className="text-foreground">Transaction Fee:</strong> A service fee of 10% of the parking price (minimum $3.00) is added to each 
+                parking reservation. Hosts also pay a 10% platform commission on the parking price. These fees cover platform maintenance, payment processing, customer support, 
                 and operational costs.
               </p>
               <p>
                 The service fee is clearly displayed before you complete your booking. The total amount charged 
-                includes both the parking price set by the host and the $4.00 service fee.
+                includes both the parking price set by the host and the service fee.
               </p>
               <p>
                 All payments are processed securely through Stripe. Your payment information is never stored 

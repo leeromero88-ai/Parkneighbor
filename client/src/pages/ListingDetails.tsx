@@ -1,4 +1,5 @@
 import { useRoute, Link } from "wouter";
+import { calculateFees } from "@shared/fees";
 import { useListing, useListingEvents } from "@/hooks/use-listings";
 import { useCheckout } from "@/hooks/use-bookings";
 import { useAuth } from "@/hooks/use-auth";
@@ -235,10 +236,18 @@ function BookingDialog({ listing }: { listing: any }) {
                 {format(new Date(selected.windowStart), "h:mm a")} - {format(new Date(selected.windowEnd), "h:mm a")}
               </span>
             </div>
+            <div className="flex justify-between items-center border-t pt-3 text-sm">
+              <span className="text-muted-foreground">Parking</span>
+              <span>${(listing.price / 100).toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-muted-foreground">Service fee</span>
+              <span data-testid="text-service-fee">${(calculateFees(listing.price).driverFee / 100).toFixed(2)}</span>
+            </div>
             <div className="flex justify-between items-center border-t pt-3">
-              <span className="font-bold">Price</span>
+              <span className="font-bold">Total</span>
               <span className="font-bold text-xl text-primary" data-testid="text-booking-total">
-                ${(listing.price / 100).toFixed(2)}
+                ${(calculateFees(listing.price).total / 100).toFixed(2)}
               </span>
             </div>
           </div>

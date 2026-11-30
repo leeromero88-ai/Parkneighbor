@@ -69,7 +69,7 @@ export default function About() {
                   <div className="flex-shrink-0 w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center text-primary font-bold">2</div>
                   <div>
                     <h4 className="font-semibold">Book Securely</h4>
-                    <p className="text-muted-foreground">Reserve your spot with our secure payment system. A $4.00 service fee is added to ensure platform quality.</p>
+                    <p className="text-muted-foreground">Reserve your spot with our secure payment system. A service fee (10%, minimum $3.00) is added to ensure platform quality.</p>
                   </div>
                 </div>
                 <div className="flex gap-4">

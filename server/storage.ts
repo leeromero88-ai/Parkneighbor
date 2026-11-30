@@ -8,7 +8,7 @@ import {
 import type { User } from "@shared/models/auth";
 import { eq, desc, and, or, lt, gt, gte, lte, ne, isNull, ilike, sql, count, getTableColumns, type SQL } from "drizzle-orm";
 
-export const TRANSACTION_FEE_CENTS = 400;
+import { calculateFees } from "@shared/fees";
 
 // Stripe Checkout sessions are created with this lifetime (Stripe's minimum is
 // 30 minutes). A pending booking keeps its slot a bit longer than that, so a
@@ -353,7 +353,7 @@ export class DatabaseStorage implements IStorage {
         startTime: insertBooking.startTime,
         endTime: insertBooking.endTime,
         status: "pending",
-        totalPrice: listing.price + TRANSACTION_FEE_CENTS,
+        totalPrice: calculateFees(listing.price).total,
       }).returning();
       return booking;
     });
@@ -456,7 +456,7 @@ export class DatabaseStorage implements IStorage {
         startTime: input.startTime,
         endTime: input.endTime,
         status: "confirmed",
-        totalPrice: listing.price + TRANSACTION_FEE_CENTS,
+        totalPrice: calculateFees(listing.price).total,
         stripeSessionId: input.stripeSessionId,
       }).returning();
       return { outcome: "confirmed", booking };

@@ -35,7 +35,7 @@ export function Footer() {
             ParkNeighbor is a marketplace platform. We do not own or operate any parking spaces.
           </p>
           <p>
-            A $4.00 service fee applies to all bookings. See our <Link href="/terms" className="underline hover:text-foreground">Terms of Service</Link> for details.
+            A service fee (10%, minimum $3.00) applies to all bookings. See our <Link href="/terms" className="underline hover:text-foreground">Terms of Service</Link> for details.
           </p>
         </div>
       </div>
