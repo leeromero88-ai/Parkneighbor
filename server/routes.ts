@@ -8,7 +8,10 @@ import {
 } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
-import { insertListingSchema, checkoutRequestSchema } from "@shared/schema";
+import { insertListingSchema, checkoutRequestSchema, adminEventInputSchema } from "@shared/schema";
+import { authStorage } from "./auth";
+import { isAdminEmail } from "./admin";
+import { computeEventTimes } from "./events";
 import { getStripe, getStripePublishableKey } from "./stripeClient";
 import { confirmPaidCheckoutSession } from "./bookingConfirmation";
 import { getConfig } from "./config";
@@ -129,6 +132,76 @@ export async function registerRoutes(app: Express): Promise<void> {
 
   app.get('/api/events', async (_req, res) => {
     res.json(await storage.getUpcomingEvents());
+  });
+
+  // === Admin: stadium events ===
+  // Checked on the server for every call; hiding the page is not enough.
+  const requireAdmin = async (req: any, res: any): Promise<boolean> => {
+    if (!req.isAuthenticated()) {
+      res.status(401).json({ message: "Unauthorized" });
+      return false;
+    }
+    const user = await authStorage.getUser(getUserId(req));
+    if (!user || !isAdminEmail(user.email)) {
+      res.status(403).json({ message: "Not allowed" });
+      return false;
+    }
+    return true;
+  };
+
+  const parseEventId = (raw: string) => {
+    const id = Number(raw);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  };
+
+  app.get('/api/admin/events', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    res.json(await storage.getAllEvents());
+  });
+
+  app.post('/api/admin/events', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const parsed = adminEventInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0].message });
+    }
+    const { name, date, kind, startTime } = parsed.data;
+    const times = computeEventTimes(date, kind, startTime || undefined);
+    res.status(201).json(await storage.createEvent({ name, ...times }));
+  });
+
+  app.put('/api/admin/events/:id', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const id = parseEventId(req.params.id);
+    if (!id) return res.status(400).json({ message: "Invalid event id" });
+    const parsed = adminEventInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0].message });
+    }
+    const existing = await storage.getEvent(id);
+    if (!existing) return res.status(404).json({ message: "Event not found" });
+    const { name, date, kind, startTime } = parsed.data;
+    const times = computeEventTimes(date, kind, startTime || undefined);
+    // Bookings were made for this exact parking window, so it can't move.
+    const moved =
+      times.windowStart.getTime() !== existing.windowStart.getTime() ||
+      times.windowEnd.getTime() !== existing.windowEnd.getTime();
+    if (moved && (await storage.countEventBookings(id)) > 0) {
+      return res.status(409).json({ message: "This event has bookings, so its date and type can't change. You can still rename it." });
+    }
+    res.json(await storage.updateEvent(id, { name, ...times }));
+  });
+
+  app.delete('/api/admin/events/:id', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const id = parseEventId(req.params.id);
+    if (!id) return res.status(400).json({ message: "Invalid event id" });
+    if ((await storage.countEventBookings(id)) > 0) {
+      return res.status(409).json({ message: "This event has bookings and can't be deleted." });
+    }
+    const ok = await storage.deleteEvent(id);
+    if (!ok) return res.status(404).json({ message: "Event not found" });
+    res.status(204).end();
   });
 
   app.get('/api/my-listings', async (req, res) => {

@@ -43,6 +43,17 @@ const configSchema = z.object({
     .transform((url) => url.replace(/\/+$/, ""))
     .optional(),
 
+  // Comma-separated emails allowed to manage stadium events (/admin/events).
+  ADMIN_EMAILS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? "")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+
   // Vercel sends this as a Bearer token on cron requests.
   CRON_SECRET: z.string().min(16).optional(),
 
