@@ -19,7 +19,7 @@ import {
   SheetClose,
 } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Car, Menu, User, LogOut, MapPin, PlusCircle, X, Info, Banknote, List } from "lucide-react";
+import { Car, Menu, User, LogOut, MapPin, PlusCircle, X, Info, Banknote, List, CalendarDays } from "lucide-react";
 import logoUrl from "@/assets/logo.png";
 
 export function Navbar() {
@@ -116,6 +116,13 @@ export function Navbar() {
                         <PlusCircle className="mr-2 h-4 w-4" /> Create Listing
                       </Link>
                     </DropdownMenuItem>
+                    {user?.isAdmin && (
+                      <DropdownMenuItem asChild>
+                        <Link href="/admin/events" className="cursor-pointer" data-testid="link-admin-events">
+                          <CalendarDays className="mr-2 h-4 w-4" /> Manage Events
+                        </Link>
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem asChild>
                       <Link href="/host/onboarding" className="cursor-pointer">
                         <Banknote className="mr-2 h-4 w-4" /> Set Up Payouts

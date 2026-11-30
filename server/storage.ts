@@ -3,7 +3,7 @@ import {
   listings, bookings, events, users,
   type Listing, type ListingWithSpots, type ListingEvent, type InsertListing, 
   type Booking, type InsertBooking, type StadiumEvent, 
-  type BookingWithListing
+  type BookingWithListing, type AdminEvent
 } from "@shared/schema";
 import type { User } from "@shared/models/auth";
 import { eq, desc, and, or, lt, gt, gte, lte, ne, isNull, ilike, sql, count, getTableColumns, type SQL } from "drizzle-orm";
@@ -122,6 +122,11 @@ export interface IStorage {
   getUpcomingEvents(): Promise<StadiumEvent[]>;
   getEvent(id: number): Promise<StadiumEvent | undefined>;
   getListingEvents(listingId: number): Promise<ListingEvent[]>;
+  getAllEvents(): Promise<AdminEvent[]>;
+  createEvent(event: typeof events.$inferInsert): Promise<StadiumEvent>;
+  updateEvent(id: number, event: Partial<typeof events.$inferInsert>): Promise<StadiumEvent | undefined>;
+  deleteEvent(id: number): Promise<boolean>;
+  countEventBookings(id: number): Promise<number>;
 
   // Bookings
   getBookingsByUser(userId: string): Promise<BookingWithListing[]>;
@@ -208,6 +213,37 @@ export class DatabaseStorage implements IStorage {
   // Events that haven't finished yet, soonest first.
   async getUpcomingEvents(): Promise<StadiumEvent[]> {
     return await db.select().from(events).where(gt(events.windowEnd, new Date())).orderBy(events.windowStart);
+  }
+
+  // Every event, past and upcoming, with how many bookings point at it.
+  async getAllEvents(): Promise<AdminEvent[]> {
+    return await db
+      .select({
+        ...getTableColumns(events),
+        bookingCount: sql<number>`(select count(*) from bookings b where b.event_id = "events"."id")::int`,
+      })
+      .from(events)
+      .orderBy(events.windowStart);
+  }
+
+  async createEvent(event: typeof events.$inferInsert): Promise<StadiumEvent> {
+    const [created] = await db.insert(events).values(event).returning();
+    return created;
+  }
+
+  async updateEvent(id: number, event: Partial<typeof events.$inferInsert>): Promise<StadiumEvent | undefined> {
+    const [updated] = await db.update(events).set(event).where(eq(events.id, id)).returning();
+    return updated;
+  }
+
+  async deleteEvent(id: number): Promise<boolean> {
+    const deleted = await db.delete(events).where(eq(events.id, id)).returning({ id: events.id });
+    return deleted.length > 0;
+  }
+
+  async countEventBookings(id: number): Promise<number> {
+    const [row] = await db.select({ n: count() }).from(bookings).where(eq(bookings.eventId, id));
+    return Number(row?.n ?? 0);
   }
 
   async getEvent(id: number): Promise<StadiumEvent | undefined> {

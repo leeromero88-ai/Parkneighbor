@@ -138,6 +138,16 @@ export type InsertListing = z.infer<typeof insertListingSchema>;
 export type CreateListingRequest = InsertListing;
 
 export type StadiumEvent = typeof events.$inferSelect;
+
+// What the admin screen sends: the server works out the parking window.
+export const adminEventInputSchema = z.object({
+  name: z.string().trim().min(2, "Name is too short").max(120, "Name is too long"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
+  kind: z.enum(["concert", "game"]),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM").optional().or(z.literal("")),
+});
+export type AdminEventInput = z.infer<typeof adminEventInputSchema>;
+export type AdminEvent = StadiumEvent & { bookingCount: number };
 // An event as one listing sees it: with the spaces still free for that event.
 export type ListingEvent = StadiumEvent & { spotsLeft: number };
 export type Booking = typeof bookings.$inferSelect;
