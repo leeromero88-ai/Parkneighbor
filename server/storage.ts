@@ -6,7 +6,7 @@ import {
   type BookingWithListing
 } from "@shared/schema";
 import type { User } from "@shared/models/auth";
-import { eq, desc, and, or, lt, gt, gte, lte, ne, isNull, sql, count, getTableColumns, type SQL } from "drizzle-orm";
+import { eq, desc, and, or, lt, gt, gte, lte, ne, isNull, ilike, sql, count, getTableColumns, type SQL } from "drizzle-orm";
 
 export const TRANSACTION_FEE_CENTS = 400;
 
@@ -60,31 +60,36 @@ const blocksSlot: SQL = or(eq(bookings.status, "confirmed"), isFreshPending)!;
 // Bookings that block a slot: confirmed ones and live checkout holds.
 const BLOCKING_SQL = sql`(b.status = 'confirmed' or (b.status = 'pending' and b.created_at > now() - ${PENDING_HOLD_SQL}))`;
 
-// Across the events inside a listing's dates, the most spaces free at any one
-// of them. Columns are written out with the table name on purpose: Drizzle drops
-// the table prefix in single-table selects, and inside a subquery a bare "id"
-// would then mean another table's id.
-const spotsLeftSql = sql<number>`coalesce((
-  select max(greatest("listings"."spaces" - (
+// Availability of a listing across its upcoming events, as SQL fields. With an
+// eventId it looks at that one event only. Columns are written out with the
+// table name on purpose: Drizzle drops the table prefix in single-table
+// selects, and inside a subquery a bare "id" would then mean another table's id.
+function availabilityFields(eventId?: number) {
+  const cond = sql`e.window_start >= "listings"."available_from"
+    and e.window_end <= "listings"."available_to"
+    and e.window_end > now()
+    ${eventId ? sql`and e.id = ${eventId}` : sql``}`;
+  const freeAt = sql`greatest("listings"."spaces" - (
     select count(*) from bookings b
     where b.listing_id = "listings"."id"
       and b.start_time < e.window_end
       and b.end_time > e.window_start
       and ${BLOCKING_SQL}
-  ), 0))
-  from events e
-  where e.window_start >= "listings"."available_from"
-    and e.window_end <= "listings"."available_to"
-    and e.window_end > now()
-), 0)::int`;
+  ), 0)`;
+  return {
+    spotsLeft: sql<number>`coalesce((select max(${freeAt}) from events e where ${cond}), 0)::int`,
+    upcomingEvents: sql<number>`(select count(*) from events e where ${cond})::int`,
+    nextEventName: sql<string | null>`(select e.name from events e where ${cond} order by e.window_start limit 1)`,
+    nextEventStart: sql<string | null>`(select to_char(e.window_start at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from events e where ${cond} order by e.window_start limit 1)`,
+    nextEventSpotsLeft: sql<number | null>`(select ${freeAt}::int from events e where ${cond} order by e.window_start limit 1)`,
+    hasEvent: sql<boolean>`exists (select 1 from events e where ${cond})`,
+  };
+}
 
-const upcomingEventsSql = sql<number>`(
-  select count(*) from events e
-  where e.window_start >= "listings"."available_from"
-    and e.window_end <= "listings"."available_to"
-    and e.window_end > now()
-)::int`;
-const listingWithSpots = { ...getTableColumns(listings), spotsLeft: spotsLeftSql, upcomingEvents: upcomingEventsSql };
+function listingWithSpots(eventId?: number) {
+  const { hasEvent, ...fields } = availabilityFields(eventId);
+  return { select: { ...getTableColumns(listings), ...fields }, hasEvent };
+}
 
 // Lock the listing row so concurrent bookings for the same listing serialize.
 async function lockListing(tx: Tx, listingId: number): Promise<Listing | undefined> {
@@ -98,7 +103,7 @@ async function lockListing(tx: Tx, listingId: number): Promise<Listing | undefin
 
 export interface IStorage {
   // Listings
-  getListings(): Promise<ListingWithSpots[]>;
+  getListings(filter?: { eventId?: number; search?: string }): Promise<ListingWithSpots[]>;
   getListingsByUser(userId: string): Promise<ListingWithSpots[]>;
   getListing(id: number): Promise<ListingWithSpots | undefined>;
   setListingCoordinates(id: number, latitude: string, longitude: string): Promise<void>;
@@ -135,17 +140,26 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
-  async getListings(): Promise<ListingWithSpots[]> {
-    return await db.select(listingWithSpots).from(listings).where(isNull(listings.archivedAt)).orderBy(desc(listings.createdAt));
+  async getListings(filter: { eventId?: number; search?: string } = {}): Promise<ListingWithSpots[]> {
+    const { select, hasEvent } = listingWithSpots(filter.eventId);
+    const search = filter.search?.trim();
+    const conditions = [isNull(listings.archivedAt)];
+    // Picking an event keeps only the listings that are open for it.
+    if (filter.eventId) conditions.push(hasEvent);
+    if (search) {
+      const like = `%${search}%`;
+      conditions.push(or(ilike(listings.title, like), ilike(listings.address, like), ilike(listings.description, like))!);
+    }
+    return await db.select(select).from(listings).where(and(...conditions)).orderBy(desc(listings.createdAt));
   }
 
   async getListing(id: number): Promise<ListingWithSpots | undefined> {
-    const [listing] = await db.select(listingWithSpots).from(listings).where(eq(listings.id, id));
+    const [listing] = await db.select(listingWithSpots().select).from(listings).where(eq(listings.id, id));
     return listing;
   }
 
   async getListingsByUser(userId: string): Promise<ListingWithSpots[]> {
-    return await db.select(listingWithSpots).from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
+    return await db.select(listingWithSpots().select).from(listings).where(and(eq(listings.userId, userId), isNull(listings.archivedAt))).orderBy(desc(listings.createdAt));
   }
 
   async createListing(insertListing: InsertListing & { userId: string }): Promise<Listing> {

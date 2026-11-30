@@ -126,7 +126,14 @@ export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
 export type Listing = typeof listings.$inferSelect;
 // Listing plus availability across its upcoming events: the most spaces free
 // at any one event, and how many events fall inside the listing's dates.
-export type ListingWithSpots = Listing & { spotsLeft: number; upcomingEvents: number };
+export type ListingWithSpots = Listing & {
+  spotsLeft: number;
+  upcomingEvents: number;
+  // The next event inside the listing's dates (or the one picked in the filter).
+  nextEventName: string | null;
+  nextEventStart: string | null; // ISO time
+  nextEventSpotsLeft: number | null;
+};
 export type InsertListing = z.infer<typeof insertListingSchema>;
 export type CreateListingRequest = InsertListing;
 

@@ -43,7 +43,12 @@ export async function registerRoutes(app: Express): Promise<void> {
   // === Listings Routes ===
 
   app.get(api.listings.list.path, async (req, res) => {
-    const listings = await storage.getListings();
+    const eventId = Number(req.query.eventId);
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const listings = await storage.getListings({
+      eventId: Number.isInteger(eventId) && eventId > 0 ? eventId : undefined,
+      search,
+    });
     res.json(listings);
   });
 
