@@ -56,7 +56,7 @@ flowchart LR
 1. The driver picks a spot and an event. The server creates a *pending* booking that holds one space for that event and starts a Stripe Checkout session.
 2. After payment, the booking is confirmed by the Stripe webhook (and by the success page as a fallback).
 3. If the event filled up in the meantime, the payment is refunded automatically.
-4. The host's share goes to their connected bank account; the platform keeps a $4.00 fee per booking.
+4. The host's share goes to their connected bank account; the platform keeps a 10% service fee from the driver (minimum $3.00) plus a 10% commission from the host. Percentages live in `shared/fees.ts`.
 
 ## Project structure
 

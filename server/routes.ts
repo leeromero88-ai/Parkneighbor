@@ -3,10 +3,10 @@ import { setupAuth, registerAuthRoutes, getUserId } from "./auth";
 import {
   storage,
   BookingConflictError,
-  TRANSACTION_FEE_CENTS,
   CHECKOUT_SESSION_TTL_SECONDS,
 } from "./storage";
 import { api } from "@shared/routes";
+import { calculateFees } from "@shared/fees";
 import { z } from "zod";
 import { insertListingSchema, checkoutRequestSchema, adminEventInputSchema } from "@shared/schema";
 import { authStorage } from "./auth";
@@ -567,6 +567,7 @@ export async function registerRoutes(app: Express): Promise<void> {
 
       const baseUrl = APP_URL;
 
+      const fees = calculateFees(listing.price);
       let session;
       try {
         session = await stripe.checkout.sessions.create({
@@ -579,7 +580,7 @@ export async function registerRoutes(app: Express): Promise<void> {
                   name: listing.title,
                   description: `Parking at ${listing.address} for ${event.name}`,
                 },
-                unit_amount: listing.price + TRANSACTION_FEE_CENTS,
+                unit_amount: fees.total,
               },
               quantity: 1,
             },
@@ -587,7 +588,7 @@ export async function registerRoutes(app: Express): Promise<void> {
           mode: 'payment',
           expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_TTL_SECONDS,
           payment_intent_data: {
-            application_fee_amount: TRANSACTION_FEE_CENTS,
+            application_fee_amount: fees.platformFee,
             transfer_data: {
               destination: host.stripeAccountId,
             },

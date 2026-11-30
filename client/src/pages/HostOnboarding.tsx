@@ -143,7 +143,7 @@ export default function HostOnboarding() {
                     <Banknote className="h-5 w-5 text-primary shrink-0 mt-0.5" />
                     <div>
                       <p className="font-medium">Automatic Payouts</p>
-                      <p className="text-muted-foreground">When a driver books your spot, the payment goes directly to your bank account (minus the $4.00 service fee).</p>
+                      <p className="text-muted-foreground">When a driver books your spot, the payment goes directly to your bank account (minus a 10% platform commission).</p>
                     </div>
                   </div>
                 </div>
