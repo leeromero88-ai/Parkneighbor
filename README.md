@@ -6,16 +6,21 @@ A parking marketplace for game days at Hard Rock Stadium. Neighbors list their d
 
 ![Find parking](docs/screenshots/find-parking.png)
 ![Listing details](docs/screenshots/listing-details.png)
+![Choose your event](docs/screenshots/choose-event.png)
+![Event calendar](docs/screenshots/event-calendar.png)
 ![Booking confirmed](docs/screenshots/booking-confirmed.png)
 
 ## What it does
 
-- **Drivers** browse spots near the stadium, reserve one, and pay by card.
+- **Drivers** browse spots near the stadium, pick the event they are going to, and pay by card.
+- **Stadium events.** An events table (concerts and Dolphins home games) drives everything. Find Parking has an event filter, a search by address or street, and a month calendar with the event days marked. Each card shows the next event and how many spaces are left for it.
+- **Book by event.** Drivers choose an event in the booking dialog; the parking window (8 AM to midnight for concerts, 8 AM to 8 PM for games) is set by the server from that event, not typed by the user.
+- **Several spaces per listing.** A host can offer up to 50 spaces. Capacity is counted per event, so a driveway with 4 spaces can show "3 of 4 left" for one game and "4 of 4 left" for the next, and "Sold out" when an event is full.
 - **Hosts** sign in with Google, list a spot with a photo, connect a bank account through Stripe Connect, and get paid when a driver books.
 - **Maps.** Every listing shows a map with the walking and biking route to the stadium, with distance and time, plus a link that opens Google Maps directions.
 - **Parking, transport, or both.** Hosts choose what they offer: parking, pedicab rides to the stadium (seats and price per ride), or both.
 - **Editing.** Hosts can edit a listing's title, description and address, and relist it for the next game. A removed listing that has bookings is archived, so payment history stays intact.
-- **No double bookings.** A slot is held while the driver checks out. Overlapping bookings are refused, and if two drivers somehow pay for the same slot, the later one is refunded automatically.
+- **No overbooking.** A space is held while the driver checks out. Bookings beyond a listing's capacity for that event are refused, and if two drivers somehow pay for the same slot, the later one is refunded automatically.
 
 ## Tech stack
 
@@ -48,9 +53,9 @@ flowchart LR
 ```
 
 **Booking flow**
-1. The driver picks a spot. The server creates a *pending* booking that holds the slot and starts a Stripe Checkout session.
+1. The driver picks a spot and an event. The server creates a *pending* booking that holds one space for that event and starts a Stripe Checkout session.
 2. After payment, the booking is confirmed by the Stripe webhook (and by the success page as a fallback).
-3. If the slot was taken in the meantime, the payment is refunded automatically.
+3. If the event filled up in the meantime, the payment is refunded automatically.
 4. The host's share goes to their connected bank account; the platform keeps a $4.00 fee per booking.
 
 ## Project structure
@@ -67,6 +72,7 @@ server/          Express backend
 shared/          Drizzle schema and types shared by client and server
 api/             Vercel Function entry
 script/          Build script
+docs/            Screenshots and events.sql (creates and seeds the events table)
 ```
 
 ## Run it locally
@@ -81,7 +87,9 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 
 ## Notes
 
-- Prices are stored in cents. Dates are stored as timestamps.
+- Prices are stored in cents. Dates are stored as timestamps (UTC).
+- Events are added with SQL for now (see `docs/events.sql`); an admin screen is on the roadmap.
+- A booking holds a space while it is confirmed, or pending for less than 35 minutes.
 - Google sign-in works with any OIDC provider by changing the `OIDC_*` settings, so it can move to Amazon Cognito later.
 - Listing addresses are geocoded on the server when a listing is created or its address is edited. Older listings get their coordinates the first time they are opened.
 - Booking a pedicab ride is not available yet. Transport-only listings are shown but cannot be booked.
@@ -90,9 +98,9 @@ Production: `npm run build && npm start`, or deploy to Vercel (see `vercel.json`
 
 ## Roadmap
 
-- Listings with several spaces, so one driveway can take multiple cars and show "sold out" when full
 - Book a pedicab ride as an add-on to a parking reservation
-- Pick a date and time when booking, and cancel with a refund
+- Cancel a booking with a refund
+- Admin screen to add and edit stadium events
 - Stadium gate picker, so routes end at the right entrance
 - Custom domain (parkneighbor.app)
 - Move hosting to AWS (ECS Fargate, RDS, Cognito, CloudFront)
