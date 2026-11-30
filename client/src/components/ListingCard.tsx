@@ -32,11 +32,13 @@ export function ListingCard({ listing }: ListingCardProps) {
             <Badge variant="secondary" className="shadow-sm" data-testid={`badge-no-events-${listing.id}`}>No events yet</Badge>
           ) : listing.spotsLeft === 0 ? (
             <Badge variant="destructive" className="shadow-sm" data-testid={`badge-sold-out-${listing.id}`}>Sold out</Badge>
-          ) : listing.spaces > 1 ? (
+          ) : listing.nextEventSpotsLeft === 0 ? (
+            <Badge variant="secondary" className="shadow-sm" data-testid={`badge-next-full-${listing.id}`}>Next event full</Badge>
+          ) : (
             <Badge className="bg-white/90 text-foreground hover:bg-white shadow-sm" data-testid={`badge-spots-${listing.id}`}>
-              {listing.spaces} spaces
+              {listing.nextEventSpotsLeft} of {listing.spaces} left
             </Badge>
-          ) : null}
+          )}
         </div>
       </div>
 
@@ -56,8 +58,14 @@ export function ListingCard({ listing }: ListingCardProps) {
         </p>
         
         <div className="mt-4 flex items-center gap-2 text-xs font-medium text-muted-foreground/80 bg-muted/50 p-2 rounded-lg">
-          <Calendar className="h-3.5 w-3.5" />
-          <span>Next avail: {format(new Date(listing.availableFrom), "MMM d, h:mm a")}</span>
+          <Calendar className="h-3.5 w-3.5 shrink-0" />
+          {listing.nextEventName && listing.nextEventStart ? (
+            <span className="truncate" data-testid={`text-next-event-${listing.id}`}>
+              {format(new Date(listing.nextEventStart), "MMM d")} · {listing.nextEventName}
+            </span>
+          ) : (
+            <span>No upcoming events</span>
+          )}
         </div>
       </CardContent>
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useListings } from "@/hooks/use-listings";
+import { useListings, useUpcomingEvents } from "@/hooks/use-listings";
+import { format } from "date-fns";
 import { ListingCard } from "@/components/ListingCard";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,9 @@ import { motion } from "framer-motion";
 export default function BrowseListings() {
   const [inputValue, setInputValue] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const { data: listings, isLoading, isError } = useListings(searchTerm);
+  const [eventId, setEventId] = useState<number | undefined>(undefined);
+  const { data: events } = useUpcomingEvents();
+  const { data: listings, isLoading, isError } = useListings(searchTerm, eventId);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,7 +35,20 @@ export default function BrowseListings() {
               <p className="text-muted-foreground">Available spots near Hard Rock Stadium</p>
             </div>
             
-            <form onSubmit={handleSearch} className="flex w-full md:w-auto gap-2">
+            <form onSubmit={handleSearch} className="flex flex-col sm:flex-row w-full md:w-auto gap-2">
+              <select
+                className="h-11 rounded-xl bg-muted/50 border border-transparent px-3 text-sm focus:bg-background focus:border-primary"
+                value={eventId ?? ""}
+                onChange={(e) => setEventId(e.target.value ? Number(e.target.value) : undefined)}
+                data-testid="select-event-filter"
+              >
+                <option value="">All events</option>
+                {events?.map((event) => (
+                  <option key={event.id} value={event.id}>
+                    {format(new Date(event.windowStart), "MMM d")} · {event.name}
+                  </option>
+                ))}
+              </select>
               <div className="relative flex-1 md:w-80">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input 
@@ -75,7 +91,9 @@ export default function BrowseListings() {
             </div>
             <h3 className="text-xl font-bold font-display">No spots found</h3>
             <p className="text-muted-foreground mt-2 max-w-sm">
-              Try adjusting your search terms or check back later for new listings.
+              {eventId
+                ? "No spots are open for this event yet. Try another event or check back later."
+                : "Try adjusting your search terms or check back later for new listings."}
             </p>
           </div>
         ) : (

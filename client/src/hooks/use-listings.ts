@@ -2,15 +2,18 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl, type ListingInput } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 import { z } from "zod";
-import type { Listing, ListingEvent } from "@shared/schema";
+import type { Listing, ListingEvent, StadiumEvent } from "@shared/schema";
 
-export function useListings(search?: string) {
+export function useListings(search?: string, eventId?: number) {
   return useQuery({
-    queryKey: [api.listings.list.path, search],
+    queryKey: [api.listings.list.path, search, eventId],
     queryFn: async () => {
       const url = new URL(api.listings.list.path, window.location.origin);
       if (search) {
         url.searchParams.set("search", search);
+      }
+      if (eventId) {
+        url.searchParams.set("eventId", String(eventId));
       }
       
       const res = await fetch(url.toString(), { credentials: "include" });
@@ -53,6 +56,19 @@ export function useListing(id: number) {
     enabled: !!id,
     staleTime: 0,
     refetchOnMount: "always",
+  });
+}
+
+// All upcoming stadium events, soonest first (for the event filter).
+export function useUpcomingEvents() {
+  return useQuery<StadiumEvent[]>({
+    queryKey: ["/api/events"],
+    queryFn: async () => {
+      const res = await fetch("/api/events", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch events");
+      return res.json();
+    },
+    staleTime: 60_000,
   });
 }
 
