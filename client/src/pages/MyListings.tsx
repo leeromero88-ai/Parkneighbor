@@ -237,10 +237,12 @@ export default function MyListings() {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="edit-phone">Your phone number</Label>
-              <Input id="edit-phone" type="tel" placeholder="(305) 555-0123" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} data-testid="input-edit-phone" />
+              <Input id="edit-phone" type="tel" aria-invalid={!phoneOk} className={!phoneOk ? "border-destructive focus-visible:ring-destructive" : undefined} placeholder="(305) 555-0123" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} data-testid="input-edit-phone" />
               <p className="text-xs text-muted-foreground">Shared only with drivers who have paid for your spot.</p>
-              {editPhone.trim() !== "" && !phoneOk && (
-                <p className="text-xs text-destructive">Enter a valid phone number.</p>
+              {!phoneOk && (
+                <p className="text-xs text-destructive" data-testid="text-phone-required">
+                  {editPhone.trim() === "" ? "Required: add a phone number to save." : "Enter a valid phone number (10 to 15 digits)."}
+                </p>
               )}
             </div>
             <div className="grid gap-2">
@@ -257,6 +259,11 @@ export default function MyListings() {
                 <Input id="edit-to" type="date" value={editTo} min={editFrom} onChange={(e) => setEditTo(e.target.value)} data-testid="input-edit-to" />
               </div>
             </div>
+            {!datesOk && (
+              <p className="text-xs text-destructive -mt-2" data-testid="text-dates-invalid">
+                Pick dates where "Available to" is on or after "Available from".
+              </p>
+            )}
             <p className="text-xs text-muted-foreground -mt-2">
               Drivers can book only stadium events that fall completely inside these dates.
             </p>
