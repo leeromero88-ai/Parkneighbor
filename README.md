@@ -58,6 +58,35 @@ flowchart LR
 3. If the event filled up in the meantime, the payment is refunded automatically.
 4. The host's share goes to their connected bank account; the platform keeps a 10% service fee from the driver (minimum $3.00) plus a 10% commission from the host. Percentages live in `shared/fees.ts`.
 
+## How the pieces connect
+
+Each tool has one job. Together they form the path from a code change to a paid booking.
+
+| Piece | What it does here |
+|---|---|
+| **GitHub** | Holds the code and its history. Every change goes through a pull request into `main`. |
+| **Vercel** | Watches the repository. Each pull request gets a preview build; merging into `main` deploys production at parkneighbor.vercel.app. It runs the React app as static files and the Express API as a serverless function. It also holds the environment variables (secrets) and the daily cron. |
+| **Neon** | The PostgreSQL database: users, listings, events, bookings. Changes to its structure are SQL files in `docs/` (or `npm run db:push`) and are applied by hand, because git does not track them. |
+| **Stripe** | Takes the driver's payment (Checkout) and pays the host's share to their own account (Connect). It tells the API a payment finished through a webhook. Test mode today. |
+| **Amazon S3** | Stores listing photos. The browser uploads straight to S3 with a short-lived presigned URL, so images never pass through the API. |
+| **Google sign-in** | Proves who the user is (OpenID Connect). The API keeps the session. |
+
+**From code to production**
+
+1. Make a branch, change the code, push it.
+2. Open a pull request. Vercel builds a preview and GitHub shows the checks.
+3. Merge into `main`. Vercel deploys production automatically, usually in a minute or two.
+4. If the change needs new database columns, run the SQL in Neon **before** merging, because production starts using them as soon as it deploys.
+
+**Preview builds and secrets.** Environment variables set only for Production are missing in previews, so a preview can fail at startup. Test payment and database changes after the merge, or give Preview its own variables (never reuse the production database or the live webhook secret).
+
+**From a click to a confirmed booking**
+
+1. The browser asks the API to book a spot for an event. The API checks capacity and saves a *pending* booking in Neon.
+2. The API creates a Stripe Checkout session and the driver pays on Stripe's page.
+3. Stripe sends `checkout.session.completed` to the webhook. The API confirms the booking in Neon (or refunds if the slot was taken).
+4. Stripe moves the host's share to their connected account. The platform keeps the fees (see `shared/fees.ts`); Stripe's processing fee is paid out of the platform's share.
+
 ## Project structure
 
 ```
@@ -72,7 +101,7 @@ server/          Express backend
 shared/          Drizzle schema and types shared by client and server
 api/             Vercel Function entry
 script/          Build script
-docs/            Screenshots, events.sql (creates and seeds the events table) pedicab.sql (adds the pedicab price column to bookings; paused feature, column kept) and host-contact.sql (adds the host phone and arrival instructions to listings)
+docs/            Screenshots, events.sql (creates and seeds the events table), pedicab.sql (adds the pedicab price column to bookings; paused feature, column kept) and host-contact.sql (adds the host phone and arrival instructions to listings)
 ```
 
 ## Run it locally
