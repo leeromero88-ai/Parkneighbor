@@ -3,13 +3,14 @@ import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, MapPin, PlusCircle, Trash2, DollarSign, Calendar, RefreshCw, Pencil } from "lucide-react";
+import { Loader2, MapPin, PlusCircle, Trash2, DollarSign, Calendar, Pencil, AlertTriangle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Link, useLocation } from "wouter";
 import { format, startOfDay, endOfDay } from "date-fns";
 import { useState } from "react";
+import { isValidPhone } from "@shared/schema";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export default function MyListings() {
@@ -19,9 +20,11 @@ export default function MyListings() {
   const [, setLocation] = useLocation();
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const relistMutation = useRelistListing();
-  const [relistId, setRelistId] = useState<number | null>(null);
-  const [relistFrom, setRelistFrom] = useState("");
-  const [relistTo, setRelistTo] = useState("");
+  const [editFrom, setEditFrom] = useState("");
+  const [editTo, setEditTo] = useState("");
+  const [original, setOriginal] = useState({ from: "", to: "" });
+  const [editPhone, setEditPhone] = useState("");
+  const [editArrival, setEditArrival] = useState("");
   const editMutation = useEditListing();
   const [editId, setEditId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -58,37 +61,52 @@ export default function MyListings() {
     }
   };
 
-  const openRelist = (id: number) => {
-    const today = format(new Date(), "yyyy-MM-dd");
-    setRelistFrom(today);
-    setRelistTo(today);
-    setRelistId(id);
-  };
-
-  const openEdit = (listing: { id: number; title: string; description: string; address: string }) => {
+  const openEdit = (listing: {
+    id: number; title: string; description: string; address: string;
+    availableFrom: string | Date; availableTo: string | Date;
+    contactPhone?: string | null; arrivalInstructions?: string | null;
+  }) => {
+    const from = format(new Date(listing.availableFrom), "yyyy-MM-dd");
+    const to = format(new Date(listing.availableTo), "yyyy-MM-dd");
     setEditTitle(listing.title);
     setEditDescription(listing.description);
     setEditAddress(listing.address);
+    setEditPhone(listing.contactPhone ?? "");
+    setEditArrival(listing.arrivalInstructions ?? "");
+    setEditFrom(from);
+    setEditTo(to);
+    setOriginal({ from, to });
     setEditId(listing.id);
   };
 
-  const handleEdit = () => {
-    if (editId === null) return;
-    editMutation.mutate(
-      { id: editId, title: editTitle, description: editDescription, address: editAddress },
-      { onSuccess: () => setEditId(null) },
-    );
-  };
+  const phoneOk = isValidPhone(editPhone.trim());
+  const datesOk = !!editFrom && !!editTo && editTo >= editFrom;
 
-  const handleRelist = () => {
-    if (relistId === null || !relistFrom || !relistTo) return;
-    // <input type="date"> gives "yyyy-MM-dd"; parse as a local date.
-    const from = startOfDay(new Date(`${relistFrom}T00:00:00`));
-    const to = endOfDay(new Date(`${relistTo}T00:00:00`));
-    relistMutation.mutate(
-      { id: relistId, availableFrom: from, availableTo: to },
-      { onSuccess: () => setRelistId(null) },
-    );
+  const handleEdit = async () => {
+    if (editId === null || !phoneOk || !datesOk) return;
+    try {
+      await editMutation.mutateAsync({
+        id: editId,
+        title: editTitle,
+        description: editDescription,
+        address: editAddress,
+        contactPhone: editPhone,
+        arrivalInstructions: editArrival,
+      });
+      // Dates are only sent when they changed, so a small edit never fails
+      // because of the date rules.
+      if (editFrom !== original.from || editTo !== original.to) {
+        // <input type="date"> gives "yyyy-MM-dd"; parse as a local date.
+        await relistMutation.mutateAsync({
+          id: editId,
+          availableFrom: startOfDay(new Date(`${editFrom}T00:00:00`)),
+          availableTo: endOfDay(new Date(`${editTo}T00:00:00`)),
+        });
+      }
+      setEditId(null);
+    } catch {
+      // The mutations already show the error; keep the dialog open.
+    }
   };
 
   return (
@@ -150,6 +168,18 @@ export default function MyListings() {
                           <Calendar className="h-3 w-3 mr-1" />
                           {format(new Date(listing.availableFrom), "MMM d")} - {format(new Date(listing.availableTo), "MMM d, yyyy")}
                         </div>
+                        {listing.upcomingEvents === 0 && (
+                          <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400 mt-2" data-testid={`text-no-events-${listing.id}`}>
+                            <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                            No stadium events fall within your dates, so drivers can't book yet. Use Edit to change your dates.
+                          </p>
+                        )}
+                        {!listing.contactPhone && (
+                          <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400 mt-2" data-testid={`text-no-phone-${listing.id}`}>
+                            <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                            Add a phone number with Edit so paid drivers can reach you.
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 mt-4">
                         <Link href={`/listing/${listing.id}`}>
@@ -164,14 +194,6 @@ export default function MyListings() {
                           data-testid={`button-edit-listing-${listing.id}`}
                         >
                           <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openRelist(listing.id)}
-                          data-testid={`button-relist-listing-${listing.id}`}
-                        >
-                          <RefreshCw className="h-3.5 w-3.5 mr-1" /> Relist
                         </Button>
                         <Button
                           variant="outline"
@@ -193,11 +215,11 @@ export default function MyListings() {
       </div>
 
       <Dialog open={editId !== null} onOpenChange={(open) => !open && setEditId(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit listing</DialogTitle>
             <DialogDescription>
-              Update the title, description or address. Photo, price and dates stay the same.
+              Update your details, contact and available dates. Photo and price stay the same.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
@@ -213,42 +235,43 @@ export default function MyListings() {
               <Label htmlFor="edit-description">Description</Label>
               <Textarea id="edit-description" className="min-h-[100px]" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} data-testid="input-edit-description" />
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-phone">Your phone number</Label>
+              <Input id="edit-phone" type="tel" placeholder="(305) 555-0123" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} data-testid="input-edit-phone" />
+              <p className="text-xs text-muted-foreground">Shared only with drivers who have paid for your spot.</p>
+              {editPhone.trim() !== "" && !phoneOk && (
+                <p className="text-xs text-destructive">Enter a valid phone number.</p>
+              )}
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-arrival">Arrival instructions (optional)</Label>
+              <Textarea id="edit-arrival" className="min-h-[70px]" value={editArrival} onChange={(e) => setEditArrival(e.target.value)} data-testid="input-edit-arrival" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="edit-from">Available from</Label>
+                <Input id="edit-from" type="date" value={editFrom} onChange={(e) => setEditFrom(e.target.value)} data-testid="input-edit-from" />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="edit-to">Available to</Label>
+                <Input id="edit-to" type="date" value={editTo} min={editFrom} onChange={(e) => setEditTo(e.target.value)} data-testid="input-edit-to" />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground -mt-2">
+              Drivers can book only stadium events that fall completely inside these dates.
+            </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditId(null)}>Cancel</Button>
             <Button
               onClick={handleEdit}
-              disabled={editMutation.isPending || !editTitle.trim() || !editAddress.trim() || !editDescription.trim()}
+              disabled={
+                editMutation.isPending || relistMutation.isPending ||
+                !editTitle.trim() || !editAddress.trim() || !editDescription.trim() || !phoneOk || !datesOk
+              }
               data-testid="button-save-edit"
             >
-              {editMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save changes"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={relistId !== null} onOpenChange={(open) => !open && setRelistId(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Relist this spot</DialogTitle>
-            <DialogDescription>
-              Choose the new dates (for example, the next game). Photo and details stay the same.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2">
-            <div className="grid gap-2">
-              <Label htmlFor="relist-from">Available from</Label>
-              <Input id="relist-from" type="date" value={relistFrom} min={format(new Date(), "yyyy-MM-dd")} onChange={(e) => setRelistFrom(e.target.value)} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="relist-to">Available to</Label>
-              <Input id="relist-to" type="date" value={relistTo} min={relistFrom} onChange={(e) => setRelistTo(e.target.value)} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRelistId(null)}>Cancel</Button>
-            <Button onClick={handleRelist} disabled={relistMutation.isPending || !relistFrom || !relistTo}>
-              {relistMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save dates"}
+              {editMutation.isPending || relistMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : "Save changes"}
             </Button>
           </DialogFooter>
         </DialogContent>

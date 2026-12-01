@@ -8,7 +8,7 @@ import {
 import { api } from "@shared/routes";
 import { calculateFees } from "@shared/fees";
 import { z } from "zod";
-import { insertListingSchema, checkoutRequestSchema, adminEventInputSchema } from "@shared/schema";
+import { insertListingSchema, checkoutRequestSchema, adminEventInputSchema, isValidPhone } from "@shared/schema";
 import { authStorage } from "./auth";
 import { isAdminEmail } from "./admin";
 import { computeEventTimes } from "./events";
@@ -313,11 +313,14 @@ export async function registerRoutes(app: Express): Promise<void> {
       title: z.string().trim().min(1, "Title is required").max(120, "Title is too long"),
       description: z.string().trim().min(1, "Description is required").max(2000, "Description is too long"),
       address: z.string().trim().min(1, "Address is required").max(200, "Address is too long"),
+      contactPhone: z.string().trim().refine(isValidPhone, "Enter a valid phone number, for example (305) 555-0123"),
+      arrivalInstructions: z.string().trim().max(500, "Keep arrival instructions under 500 characters").nullish(),
     }).safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ message: parsed.error.errors[0].message });
     }
-    const { title, description, address } = parsed.data;
+    const { title, description, address, contactPhone } = parsed.data;
+    const arrivalInstructions = parsed.data.arrivalInstructions?.trim() || null;
 
     const listing = await storage.getListing(id);
     if (!listing || listing.archivedAt || listing.userId !== userId) {
@@ -334,7 +337,7 @@ export async function registerRoutes(app: Express): Promise<void> {
       longitude = coords?.longitude ?? null;
     }
 
-    const updated = await storage.updateListingDetails(id, userId, { title, description, address, latitude, longitude });
+    const updated = await storage.updateListingDetails(id, userId, { title, description, address, latitude, longitude, contactPhone, arrivalInstructions });
     res.json(updated);
   });
 

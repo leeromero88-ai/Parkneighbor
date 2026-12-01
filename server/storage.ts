@@ -113,6 +113,16 @@ async function lockListing(tx: Tx, listingId: number): Promise<Listing | undefin
   return listing;
 }
 
+export type ListingDetailsUpdate = {
+  title: string;
+  description: string;
+  address: string;
+  latitude: string | null;
+  longitude: string | null;
+  contactPhone: string;
+  arrivalInstructions: string | null;
+};
+
 export interface IStorage {
   // Listings
   getListings(filter?: { eventId?: number; search?: string }): Promise<ListingWithSpots[]>;
@@ -126,7 +136,7 @@ export interface IStorage {
   updateListingDetails(
     id: number,
     userId: string,
-    details: { title: string; description: string; address: string; latitude: string | null; longitude: string | null },
+    details: ListingDetailsUpdate,
   ): Promise<Listing | undefined>;
   hasBookingsInWindow(listingId: number, startTime: Date, endTime: Date): Promise<boolean>;
   
@@ -212,7 +222,7 @@ export class DatabaseStorage implements IStorage {
   async updateListingDetails(
     id: number,
     userId: string,
-    details: { title: string; description: string; address: string; latitude: string | null; longitude: string | null },
+    details: ListingDetailsUpdate,
   ): Promise<Listing | undefined> {
     const [listing] = await db.update(listings)
       .set(details)

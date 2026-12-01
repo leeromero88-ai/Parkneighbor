@@ -1,5 +1,6 @@
 import { useLocation } from "wouter";
-import { useVerifyCheckout } from "@/hooks/use-bookings";
+import { useVerifyCheckout, useBooking } from "@/hooks/use-bookings";
+import { HostContact } from "@/components/HostContact";
 import { Loader2, CheckCircle, XCircle, MapPin, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +12,8 @@ export default function BookingSuccess() {
   const [, setLocation] = useLocation();
   
   const { data, isLoading, error } = useVerifyCheckout(sessionId);
+  const confirmedId = data?.success ? data.booking?.id ?? null : null;
+  const { data: fullBooking } = useBooking(confirmedId);
 
   if (isLoading) {
     return (
@@ -71,6 +74,13 @@ export default function BookingSuccess() {
               <div className="text-sm text-muted-foreground">
                 {format(new Date(booking.startTime), "h:mm a")} - {format(new Date(booking.endTime), "h:mm a")}
               </div>
+            </div>
+          )}
+
+          {fullBooking?.listing && (
+            <div className="bg-muted/30 rounded-lg p-4 text-left space-y-3">
+              <p className="font-semibold">Contact the host</p>
+              <HostContact phone={fullBooking.listing.contactPhone} instructions={fullBooking.listing.arrivalInstructions} />
             </div>
           )}
 
