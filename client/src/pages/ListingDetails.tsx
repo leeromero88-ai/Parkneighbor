@@ -133,9 +133,14 @@ export default function ListingDetails() {
                       This host offers transport only. Booking rides is coming soon.
                     </p>
                   ) : listing.upcomingEvents === 0 ? (
-                    <Button className="w-full text-lg h-12" disabled data-testid="button-no-events">
-                      No events yet
-                    </Button>
+                    <>
+                      <Button className="w-full text-lg h-12" disabled data-testid="button-no-events">
+                        No events yet
+                      </Button>
+                      <p className="text-sm text-center text-muted-foreground" data-testid="text-no-events-reason">
+                        No stadium events fall within this spot's dates.
+                      </p>
+                    </>
                   ) : listing.spotsLeft === 0 ? (
                     <Button className="w-full text-lg h-12" disabled data-testid="button-sold-out">
                       Sold out

@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl, type ListingInput } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 import { z } from "zod";
-import type { Listing, ListingEvent, StadiumEvent } from "@shared/schema";
+import type { Listing, ListingEvent, ListingWithSpots, StadiumEvent } from "@shared/schema";
 
 export function useListings(search?: string, eventId?: number) {
   return useQuery({
@@ -29,7 +29,7 @@ export function useListings(search?: string, eventId?: number) {
 }
 
 export function useMyListings() {
-  return useQuery<Listing[]>({
+  return useQuery<ListingWithSpots[]>({
     queryKey: ["/api/my-listings"],
     queryFn: async () => {
       const res = await fetch("/api/my-listings", { credentials: "include" });
@@ -205,7 +205,7 @@ export function useEditListing() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: async (input: { id: number; title: string; description: string; address: string }) => {
+    mutationFn: async (input: { id: number; title: string; description: string; address: string; contactPhone: string; arrivalInstructions: string }) => {
       const { id, ...body } = input;
       const res = await fetch(`/api/listings/${id}/details`, {
         method: "PATCH",
