@@ -4,7 +4,7 @@ import type { LatLngBoundsExpression, LatLngTuple } from "leaflet";
 import { Button } from "@/components/ui/button";
 import { Footprints, Bike, Navigation } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { STADIUM, STADIUM_GATES, ANY_GATE, findGate } from "@/lib/stadiumGates";
+import { STADIUM, STADIUM_GATES, CLOSEST_GATE, closestGate, findGate } from "@/lib/stadiumGates";
 import "leaflet/dist/leaflet.css";
 
 type Route = {
@@ -75,9 +75,10 @@ export function ListingMap({
   const spot: LatLngTuple = [parseFloat(latitude), parseFloat(longitude)];
   const [routes, setRoutes] = useState<Partial<Record<Mode, Route>>>({});
   const [mode, setMode] = useState<Mode>("walk");
-  const [gateId, setGateId] = useState<string>(ANY_GATE);
-  const gate = findGate(gateId);
-  // With no gate picked, route to the middle of the stadium as before.
+  const [gateId, setGateId] = useState<string>(CLOSEST_GATE);
+  const validSpot = !Number.isNaN(spot[0]) && !Number.isNaN(spot[1]);
+  // Default: the gate closest to the spot; the driver can pick another one.
+  const gate = gateId === CLOSEST_GATE ? (validSpot ? closestGate(spot) : undefined) : findGate(gateId);
   const target: LatLngTuple = gate ? gate.point : STADIUM;
 
   useEffect(() => {
@@ -92,7 +93,7 @@ export function ListingMap({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [latitude, longitude, gateId]);
+  }, [latitude, longitude, gate?.id]);
 
   if (Number.isNaN(spot[0]) || Number.isNaN(spot[1])) return null;
 
@@ -101,7 +102,6 @@ export function ListingMap({
   const bounds: LatLngBoundsExpression = route ? route.points : [spot, target];
   const miles = route ? route.meters / 1609.34 : 0;
   const minutes = minutesFor(mode);
-  // With no gate picked, naming the stadium lets Google pick the gate itself.
   const destination = gate
     ? `${gate.point[0]},${gate.point[1]}`
     : encodeURIComponent("Hard Rock Stadium, Miami Gardens, FL");
@@ -144,7 +144,7 @@ export function ListingMap({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ANY_GATE}>Stadium (any gate)</SelectItem>
+            <SelectItem value={CLOSEST_GATE}>Closest gate{gateId === CLOSEST_GATE && gate ? ` (${gate.name})` : ""}</SelectItem>
             {STADIUM_GATES.map((g) => (
               <SelectItem key={g.id} value={g.id} data-testid={`option-gate-${g.id}`}>
                 {g.name}
