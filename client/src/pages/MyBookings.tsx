@@ -1,4 +1,10 @@
-import { useBookings } from "@/hooks/use-bookings";
+import { useBookings, useCancelBooking, NoRefundConfirmationError } from "@/hooks/use-bookings";
+import { decideCancellation, CANCEL_REFUND_CUTOFF_HOURS } from "@shared/cancellation";
+import { useState } from "react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { HostContact } from "@/components/HostContact";
 import { Loader2, CalendarClock, MapPin, CheckCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -51,6 +57,27 @@ export default function MyBookings() {
 
 function BookingCard({ booking }: { booking: any }) {
   const isPast = new Date(booking.endTime) < new Date();
+  const cancel = useCancelBooking();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  // Set if the server says "no refund" when our clock said refund (clock drift near the cutoff).
+  const [serverSaysNoRefund, setServerSaysNoRefund] = useState(false);
+  const decision = decideCancellation(booking, "driver");
+  const willRefund = decision.allowed && decision.refund && !serverSaysNoRefund;
+
+  const handleCancel = () => {
+    cancel.mutate(
+      { id: booking.id, confirmNoRefund: !willRefund },
+      {
+        onSuccess: () => setConfirmOpen(false),
+        // If the server says no refund, the dialog stays open with updated text
+        // so the driver can choose again.
+        onError: (err) => {
+          if (err instanceof NoRefundConfirmationError) setServerSaysNoRefund(true);
+          else setConfirmOpen(false);
+        },
+      },
+    );
+  };
   
   return (
     <Card className={`overflow-hidden border-l-4 ${isPast ? 'border-l-muted' : 'border-l-primary'} transition-all hover:shadow-lg`}>
@@ -107,7 +134,44 @@ function BookingCard({ booking }: { booking: any }) {
             <Button variant="ghost" size="sm" className="px-0">View Spot Details</Button>
           </Link>
         </div>
+
+        {decision.allowed && (
+          <div className="pt-3">
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full text-destructive hover:text-destructive"
+              onClick={() => setConfirmOpen(true)}
+              data-testid={`button-cancel-booking-${booking.id}`}
+            >
+              Cancel booking
+            </Button>
+          </div>
+        )}
       </CardContent>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this booking?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {willRefund
+                ? `You'll get a full refund, including the service fee. (Free cancellation ends ${CANCEL_REFUND_CUTOFF_HOURS} hours before your booking starts.)`
+                : `Your booking starts in less than ${CANCEL_REFUND_CUTOFF_HOURS} hours, so cancelling now will NOT be refunded. The spot will be released for other drivers.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep booking</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); handleCancel(); }}
+              disabled={cancel.isPending}
+              data-testid={`button-confirm-cancel-${booking.id}`}
+            >
+              {cancel.isPending ? "Cancelling..." : willRefund ? "Cancel and refund" : "Cancel without refund"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }

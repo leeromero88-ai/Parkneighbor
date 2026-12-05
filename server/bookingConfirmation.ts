@@ -51,7 +51,25 @@ export async function confirmPaidCheckoutSession(
   return { success: false, conflict: true, message: CONFLICT_REFUND_MESSAGE };
 }
 
-async function refundCheckoutSession(stripe: Stripe, session: Stripe.Checkout.Session): Promise<void> {
+/**
+ * Refunds a confirmed booking in full when it is cancelled: the driver gets
+ * back everything they paid (spot price + service fee), the host's share is
+ * pulled back, and our fee is returned. Safe to call twice for the same
+ * booking: Stripe dedupes on the idempotency key.
+ */
+export async function refundCancelledBooking(stripe: Stripe, booking: Booking): Promise<void> {
+  if (!booking.stripeSessionId) {
+    throw new Error(`Cannot refund booking ${booking.id}: no Stripe session`);
+  }
+  const session = await stripe.checkout.sessions.retrieve(booking.stripeSessionId);
+  await refundCheckoutSession(stripe, session, `booking-cancel-refund-${booking.id}`);
+}
+
+async function refundCheckoutSession(
+  stripe: Stripe,
+  session: Stripe.Checkout.Session,
+  idempotencyKey: string = `booking-conflict-refund-${session.id}`,
+): Promise<void> {
   const paymentIntentId =
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
   if (!paymentIntentId) {
@@ -67,7 +85,7 @@ async function refundCheckoutSession(stripe: Stripe, session: Stripe.Checkout.Se
         refund_application_fee: true,
       },
       // The verify page and the webhook may both get here. Stripe dedupes on this key.
-      { idempotencyKey: `booking-conflict-refund-${session.id}` },
+      { idempotencyKey },
     );
   } catch (err: any) {
     // After the idempotency key expires (24h), a late webhook retry would hit this.

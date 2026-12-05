@@ -123,6 +123,14 @@ export type ListingDetailsUpdate = {
   arrivalInstructions: string | null;
 };
 
+// A confirmed booking on one of the host's listings. Shows the driver's first
+// name only; the driver's email and other details stay private.
+export type HostBooking = Booking & {
+  listingTitle: string;
+  event: StadiumEvent | null;
+  driverFirstName: string | null;
+};
+
 export interface IStorage {
   // Listings
   getListings(filter?: { eventId?: number; search?: string }): Promise<ListingWithSpots[]>;
@@ -158,6 +166,9 @@ export interface IStorage {
   attachStripeSession(bookingId: number, stripeSessionId: string): Promise<boolean>;
   cancelPendingBooking(bookingId: number): Promise<void>;
   cancelPendingBookingBySession(stripeSessionId: string): Promise<void>;
+  getBookingForCancel(id: number): Promise<{ booking: Booking; hostId: string } | undefined>;
+  cancelConfirmedBooking(id: number): Promise<boolean>;
+  getBookingsForHost(hostId: string): Promise<HostBooking[]>;
   confirmBookingForSession(input: ConfirmSessionInput): Promise<ConfirmSessionResult>;
 
   // Stripe Connect
@@ -403,6 +414,55 @@ export class DatabaseStorage implements IStorage {
       .update(bookings)
       .set({ status: "cancelled" })
       .where(and(eq(bookings.stripeSessionId, stripeSessionId), eq(bookings.status, "pending")));
+  }
+
+  // A booking plus the owner of its listing, so the caller can check whether
+  // the person cancelling is the driver or the host.
+  async getBookingForCancel(id: number): Promise<{ booking: Booking; hostId: string } | undefined> {
+    const rows = await db
+      .select({ booking: bookings, hostId: listings.userId })
+      .from(bookings)
+      .innerJoin(listings, eq(bookings.listingId, listings.id))
+      .where(eq(bookings.id, id));
+    return rows[0];
+  }
+
+  // Moves a confirmed booking to "cancelled", which frees its slot. Returns
+  // false if it was not confirmed (already cancelled by a concurrent request).
+  async cancelConfirmedBooking(id: number): Promise<boolean> {
+    const updated = await db
+      .update(bookings)
+      .set({ status: "cancelled" })
+      .where(and(eq(bookings.id, id), eq(bookings.status, "confirmed")))
+      .returning({ id: bookings.id });
+    return updated.length > 0;
+  }
+
+  // Confirmed bookings on this host's listings that haven't ended yet.
+  async getBookingsForHost(hostId: string): Promise<HostBooking[]> {
+    const rows = await db
+      .select({
+        booking: bookings,
+        listingTitle: listings.title,
+        event: events,
+        driverFirstName: users.firstName,
+      })
+      .from(bookings)
+      .innerJoin(listings, eq(bookings.listingId, listings.id))
+      .innerJoin(users, eq(bookings.userId, users.id))
+      .leftJoin(events, eq(bookings.eventId, events.id))
+      .where(and(
+        eq(listings.userId, hostId),
+        eq(bookings.status, "confirmed"),
+        gt(bookings.endTime, sql`now()`),
+      ))
+      .orderBy(bookings.startTime);
+    return rows.map(r => ({
+      ...r.booking,
+      listingTitle: r.listingTitle,
+      event: r.event,
+      driverFirstName: r.driverFirstName,
+    }));
   }
 
   // Called only after Stripe reports the session as paid. Safe to call more

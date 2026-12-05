@@ -13,7 +13,8 @@ import { authStorage } from "./auth";
 import { isAdminEmail } from "./admin";
 import { computeEventTimes } from "./events";
 import { getStripe, getStripePublishableKey } from "./stripeClient";
-import { confirmPaidCheckoutSession } from "./bookingConfirmation";
+import { confirmPaidCheckoutSession, refundCancelledBooking } from "./bookingConfirmation";
+import { decideCancellation } from "@shared/cancellation";
 import { getConfig } from "./config";
 import { geocodeAddress } from "./geocode";
 import {
@@ -371,6 +372,65 @@ export async function registerRoutes(app: Express): Promise<void> {
     }
     
     res.json(booking);
+  });
+
+  // Bookings on the logged-in host's own listings (that haven't ended), so
+  // they can see and cancel them.
+  app.get('/api/host/bookings', async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    res.json(await storage.getBookingsForHost(getUserId(req)));
+  });
+
+  // Cancel a confirmed booking. The driver or the host of the listing can do
+  // it (see shared/cancellation.ts for the refund rules). A driver cancelling
+  // inside the no-refund window must send { confirmNoRefund: true }.
+  app.post('/api/bookings/:id/cancel', async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ message: "Invalid booking ID" });
+    }
+    const confirmNoRefund = req.body?.confirmNoRefund === true;
+
+    try {
+      const userId = getUserId(req);
+      const found = await storage.getBookingForCancel(id);
+      const isDriver = found?.booking.userId === userId;
+      const isHost = found?.hostId === userId;
+      // Same answer for "doesn't exist" and "not yours", so ids can't be probed.
+      if (!found || (!isDriver && !isHost)) {
+        return res.status(404).json({ message: "Booking not found" });
+      }
+
+      const { booking } = found;
+      const decision = decideCancellation(booking, isHost ? "host" : "driver");
+      if (!decision.allowed) {
+        return res.status(400).json({ message: decision.message });
+      }
+      if (!decision.refund && !confirmNoRefund) {
+        return res.status(409).json({
+          code: "NO_REFUND_CONFIRMATION_REQUIRED",
+          message: "This booking starts in less than 24 hours, so cancelling it won't be refunded.",
+        });
+      }
+
+      // Refund first. Stripe dedupes on the booking id, so if the status
+      // update below fails, retrying the cancel never refunds twice.
+      if (decision.refund) {
+        await refundCancelledBooking(getStripe(), booking);
+      }
+      await storage.cancelConfirmedBooking(booking.id);
+
+      res.json({ cancelled: true, refunded: decision.refund });
+    } catch (error: any) {
+      console.error('Cancel booking error:', error);
+      res.status(500).json({ message: 'Failed to cancel booking' });
+    }
   });
 
   // === Stripe Connect Routes ===
