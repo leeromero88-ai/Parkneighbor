@@ -408,7 +408,9 @@ export async function registerRoutes(app: Express): Promise<void> {
       }
 
       const { booking } = found;
-      const decision = decideCancellation(booking, isHost ? "host" : "driver");
+      // If the same person is both driver and host (booked their own spot), treat
+      // them as the driver so the 24-hour refund rule applies.
+      const decision = decideCancellation(booking, isDriver ? "driver" : "host");
       if (!decision.allowed) {
         return res.status(400).json({ message: decision.message });
       }
