@@ -3,10 +3,9 @@ import { MapContainer, TileLayer, CircleMarker, Polyline, Tooltip, useMap } from
 import type { LatLngBoundsExpression, LatLngTuple } from "leaflet";
 import { Button } from "@/components/ui/button";
 import { Footprints, Bike, Navigation } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { STADIUM, STADIUM_GATES, ANY_GATE, findGate } from "@/lib/stadiumGates";
 import "leaflet/dist/leaflet.css";
-
-// Hard Rock Stadium, Miami Gardens, FL.
-const STADIUM: LatLngTuple = [25.958, -80.2389];
 
 type Route = {
   points: LatLngTuple[];
@@ -76,12 +75,16 @@ export function ListingMap({
   const spot: LatLngTuple = [parseFloat(latitude), parseFloat(longitude)];
   const [routes, setRoutes] = useState<Partial<Record<Mode, Route>>>({});
   const [mode, setMode] = useState<Mode>("walk");
+  const [gateId, setGateId] = useState<string>(ANY_GATE);
+  const gate = findGate(gateId);
+  // With no gate picked, route to the middle of the stadium as before.
+  const target: LatLngTuple = gate ? gate.point : STADIUM;
 
   useEffect(() => {
     let cancelled = false;
     setRoutes({});
     (["walk", "bike"] as Mode[]).forEach((m) => {
-      fetchRoute(m, spot, STADIUM).then((r) => {
+      fetchRoute(m, spot, target).then((r) => {
         if (!cancelled) setRoutes((prev) => ({ ...prev, [m]: r }));
       });
     });
@@ -89,19 +92,22 @@ export function ListingMap({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [latitude, longitude]);
+  }, [latitude, longitude, gateId]);
 
   if (Number.isNaN(spot[0]) || Number.isNaN(spot[1])) return null;
 
   const route = routes[mode];
   const minutesFor = (m: Mode) => (routes[m] ? Math.max(1, Math.round(routes[m]!.seconds / 60)) : null);
-  const bounds: LatLngBoundsExpression = route ? route.points : [spot, STADIUM];
+  const bounds: LatLngBoundsExpression = route ? route.points : [spot, target];
   const miles = route ? route.meters / 1609.34 : 0;
   const minutes = minutesFor(mode);
-  // Naming the stadium (not a coordinate) lets Google pick the right gate.
+  // With no gate picked, naming the stadium lets Google pick the gate itself.
+  const destination = gate
+    ? `${gate.point[0]},${gate.point[1]}`
+    : encodeURIComponent("Hard Rock Stadium, Miami Gardens, FL");
   const directionsUrl =
     `https://www.google.com/maps/dir/?api=1&origin=${spot[0]},${spot[1]}` +
-    `&destination=${encodeURIComponent("Hard Rock Stadium, Miami Gardens, FL")}` +
+    `&destination=${destination}` +
     `&travelmode=${mode === "walk" ? "walking" : "bicycling"}`;
 
   return (
@@ -131,6 +137,23 @@ export function ListingMap({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted-foreground">Walk to:</span>
+        <Select value={gateId} onValueChange={setGateId}>
+          <SelectTrigger className="w-56" data-testid="select-stadium-gate">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY_GATE}>Stadium (any gate)</SelectItem>
+            {STADIUM_GATES.map((g) => (
+              <SelectItem key={g.id} value={g.id} data-testid={`option-gate-${g.id}`}>
+                {g.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
       {route && (
         <p className="text-sm text-muted-foreground" data-testid="text-route-summary">
           {route.isEstimate ? "About " : ""}
@@ -156,6 +179,11 @@ export function ListingMap({
           <CircleMarker center={STADIUM} radius={10} pathOptions={{ color: "#fff", weight: 3, fillColor: "#dc2626", fillOpacity: 1 }}>
             <Tooltip direction="top" offset={[0, -8]} permanent>Hard Rock Stadium</Tooltip>
           </CircleMarker>
+          {gate && (
+            <CircleMarker center={gate.point} radius={7} pathOptions={{ color: "#fff", weight: 3, fillColor: "#f59e0b", fillOpacity: 1 }}>
+              <Tooltip direction="bottom" offset={[0, 8]} permanent>{gate.name}</Tooltip>
+            </CircleMarker>
+          )}
           <FitBounds bounds={bounds} />
         </MapContainer>
       </div>
