@@ -11,6 +11,7 @@ import { Link, useLocation } from "wouter";
 import { format, startOfDay, endOfDay } from "date-fns";
 import { useState } from "react";
 import { isValidPhone } from "@shared/schema";
+import { HostBookings } from "@/components/HostBookings";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export default function MyListings() {
@@ -123,6 +124,8 @@ export default function MyListings() {
             </Button>
           </Link>
         </div>
+
+        <HostBookings />
 
         {!listings || listings.length === 0 ? (
           <Card className="border-dashed">
