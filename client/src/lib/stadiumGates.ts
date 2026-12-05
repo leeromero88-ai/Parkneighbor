@@ -30,7 +30,17 @@ export const STADIUM_GATES: StadiumGate[] = [
   { id: "southeast", name: "Southeast gate", point: at(-1, 1) },
 ];
 
-export const ANY_GATE = "any";
+// Default choice: the gate closest to the spot (straight-line distance).
+export const CLOSEST_GATE = "closest";
+
+export function closestGate(from: LatLngTuple): StadiumGate {
+  const d = (g: StadiumGate) => {
+    const dLat = g.point[0] - from[0];
+    const dLng = (g.point[1] - from[1]) * Math.cos((from[0] * Math.PI) / 180);
+    return dLat * dLat + dLng * dLng;
+  };
+  return STADIUM_GATES.reduce((best, g) => (d(g) < d(best) ? g : best));
+}
 
 export function findGate(id: string): StadiumGate | undefined {
   return STADIUM_GATES.find((g) => g.id === id);
